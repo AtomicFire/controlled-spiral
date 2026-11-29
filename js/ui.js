@@ -76,7 +76,7 @@ const R0 = Math.round;
 // include its scanner mode; for a design, its cost is included.
 function shipStats(t, P, f) {
   const n = t.n || 1;
-  const scanR = f ? fleetScan(f) : t.scan || 55;
+  const scanR = f ? fleetScan(f) : t.scan || SCAN_NONE;
   const detail = R0(scanR * detailShare(P));
   const ev = f ? t.ev : evasion(t);
   return [
@@ -126,6 +126,10 @@ function colonyInfo(p) {
   if (!k) return '<span class=mu>not scanned yet</span>';
   if (!k.h) return '<span class=mu>habitability unknown</span>, unclaimed';
   const h = hab(0, p);
+  if (k.h < 2) {
+    const [band, col] = habBand(h);
+    return `<b style="color:var(${col})">looks ${band}</b> <span class=mu>(not surveyed)</span>, unclaimed`;
+  }
   return `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, unclaimed`;
 }
 
@@ -155,11 +159,17 @@ function planetInfo(p) {
   let s = '';
 
   // Habitability and minerals, if known.
-  const kh = p.o == 0 || (p.k && p.k.h);
-  s += kh
-    ? `<p>Habitability for your race: <b style="color:var(${h ? '--ok' : '--bad'})">${h}%</b>. ` +
-      `Mineral concentrations (${MINERALS}): ${cf(p.c, 1, Math.round)}</p>`
-    : '<p class=mu>Habitability and minerals unknown. Visit with a ship, or build a Deep-space scanner.</p>';
+  const kh = p.o == 0 ? 2 : (p.k && p.k.h) || 0;
+  if (kh == 2) {
+    s += `<p>Habitability for your race: <b style="color:var(${h ? '--ok' : '--bad'})">${h}%</b>. ` +
+      `Mineral concentrations (${MINERALS}): ${cf(p.c, 1, Math.round)}</p>`;
+  } else if (kh == 1) {
+    const [band, col] = habBand(h);
+    s += `<p>Scanned from a distance: looks <b style="color:var(${col})">${band}</b> for your race. ` +
+      `<span class=mu>Park a ship here for a turn (or use a ${SCN[SURVEY_SCANNER].n} scanner) for an exact survey and mineral readings.</span></p>`;
+  } else {
+    s += `<p class=mu>Habitability and minerals unknown. Scan it up close, or park a ship here for a turn to survey it.</p>`;
+  }
 
   if (p.o == 0) {
     // Next construction, then the world's economy.
@@ -341,6 +351,7 @@ function fleetDetail(f) {
     s += `: ${d} ly, ${Math.ceil(d / t.spd)} turns`;
   }
   s += '</p>';
+  if (!own) s += `<p class=mu>${spottedText(f)}</p>`;
   if (!full) {
     const why = t.noise ? 'Its jammers scramble your scans: get closer to identify it.' : 'Bring a scanner closer to identify them.';
     return s + `<p>${shipCountText(f)}. Ship types unknown. <span class=mu>${why}</span></p>` + intelList(G.fi[f.id]);
@@ -414,6 +425,9 @@ function fleetOrders(f, t) {
       : '<button data-a=bomb title="Fire on the population as well as its defenders">Bombard population</button>';
   }
   s += '</p>';
+  if (f.auto != null) {
+    s += `<p class=mu>${f.autoLive ? 'Exploring outward from ' + G.pl[f.auto].n + ', scanning actively.' : 'Flying to ' + G.pl[f.auto].n + ' scanning passively, to hide where it came from; it switches to active scanning there.'}</p>`;
+  }
   if (here && here.o > 0 && t.col) {
     const why = invadeProblem(f);
     s += `<p>${invadeOdds(f)}${why ? ` <span class=bd>Can't land yet: ${why}</span>` : ''}</p>`;
@@ -768,6 +782,7 @@ function render() {
     ['routes', 'Routes'],
     ['labels', 'Names'],
     ['hab', 'Habitability colours'],
+    ['terr', 'Territory borders'],
   ];
   $('#lyr').innerHTML = layers
     .map(

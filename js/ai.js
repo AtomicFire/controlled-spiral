@@ -48,10 +48,10 @@ function aiPlay(o) {
   if (P.t.c >= 2) addWarship('Raider', 1, ['eng', 'beam', 'beam', 'cloak', 'arm']);
 
   // What it still needs to explore: worlds it has never surveyed.
-  const unsurveyed = G.pl.filter(p => !(known(p) && known(p).h));
+  const unsurveyed = G.pl.filter(p => !(known(p) && known(p).h >= 2));
   const scouts = G.fl.filter(f => f.o == o && fs(f).atk == 0 && !fs(f).col).length;
   const colonyFleets = G.fl.filter(f => f.o == o && fs(f).col > 0).length;
-  const goodTargets = G.pl.filter(p => known(p) && known(p).h && known(p).o < 0 && hab(o, p) > 25);
+  const goodTargets = G.pl.filter(p => known(p) && known(p).h >= 2 && known(p).o < 0 && hab(o, p) > 25);
   // Enemy worlds its own warships are bombarding, that its scanners show are weak enough to invade.
   const sieges = G.pl.filter(
     p => p.o >= 0 && p.o != o && !p.def && G.fl.some(f => f.o == o && f.at == p.id && f.bomb) && detAt(o, p.x, p.y) == 2

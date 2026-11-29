@@ -46,6 +46,8 @@ function draw() {
     x.stroke();
   };
 
+  if (L.terr) drawTerritory(x, r, sc, css);
+
   // Scanner coverage of your worlds, plus dashed rings for the selected world and fleet.
   if (L.scan) {
     x.fillStyle = css('--p0');
@@ -120,11 +122,16 @@ function draw() {
       x.fillStyle = css(COL[owner]);
       x.fill();
       ring(px, py, 6.5, css(COL[owner]), 0.8);
-    } else if (L.hab && k && k.h) {
+    } else if (L.hab && k && k.h == 2) {
       x.fillStyle = css(h ? '--ok' : '--bad');
       x.globalAlpha = h ? 0.45 + (0.55 * h) / 100 : 0.8;
       x.fill();
       x.globalAlpha = 1;
+    } else if (L.hab && k && k.h == 1) {
+      // Scanned from a distance but not surveyed: outline in the rough habitability band's colour.
+      x.strokeStyle = css(habBand(h)[1]);
+      x.lineWidth = 2;
+      x.stroke();
     } else {
       x.strokeStyle = css('--un');
       x.lineWidth = 2;
@@ -157,11 +164,15 @@ function draw() {
       const d = Math.round(dist(sf, p));
       const turns = Math.ceil(d / fs(sf).spd) + 't';
       if (fs(sf).col > 0) {
-        const known = p.o == 0 || (k && k.h);
+        const known = p.o == 0 || (k && k.h == 2);
         let text, col;
         if (k && k.o >= 0) {
           text = (k.o == 0 ? 'yours' : 'held') + ' ' + turns;
           col = css(COL[k.o]);
+        } else if (k && k.h == 1) {
+          const [band, c] = habBand(h);
+          text = '~' + band + ' ' + turns;
+          col = css(c);
         } else if (!known) {
           text = '?% ' + turns;
           col = css('--mu');
@@ -260,6 +271,68 @@ function draw() {
   x.lineTo(10 + 100 * sc, r.height - 14);
   x.stroke();
   x.fillText('100 ly', 12, r.height - 20);
+}
+
+// Territory: each point of the map within TERR_RANGE ly of a world belongs to the owner of the
+// nearest such world, as far as you know (your own worlds, plus rival worlds your scanners have
+// seen, as of when you saw them). Drawn on a coarse screen grid: a faint fill in the owner's
+// colour, and a border line wherever neighbouring cells belong to different owners.
+function drawTerritory(x, r, sc, css) {
+  const worlds = G.pl
+    .map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 }))
+    .filter(w => w.o >= 0);
+  if (!worlds.length) return;
+  const cell = 4; // px
+  const cols = Math.ceil(r.width / cell);
+  const rows = Math.ceil(r.height / cell);
+  const own = new Int8Array(cols * rows).fill(-1);
+  const R2 = TERR_RANGE * TERR_RANGE;
+  for (let j = 0; j < rows; j++) {
+    const gy = ((j + 0.5) * cell - G.oy) / sc;
+    for (let i = 0; i < cols; i++) {
+      const gx = ((i + 0.5) * cell - G.ox) / sc;
+      let best = R2;
+      let o = -1;
+      for (const w of worlds) {
+        const dx = w.p.x - gx;
+        const dy = w.p.y - gy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < best) {
+          best = d2;
+          o = w.o;
+        }
+      }
+      own[j * cols + i] = o;
+    }
+  }
+  const cols3 = [0, 1, 2].map(o => css(COL[o]));
+  // Fill.
+  x.globalAlpha = 0.07;
+  for (let k = 0; k < own.length; k++) {
+    if (own[k] < 0) continue;
+    x.fillStyle = cols3[own[k]];
+    x.fillRect((k % cols) * cell, Math.floor(k / cols) * cell, cell, cell);
+  }
+  // Borders: a segment on each edge between cells of different owners, in the inner owner's colour.
+  x.globalAlpha = 0.6;
+  x.lineWidth = 1.5;
+  for (let o = 0; o < 3; o++) {
+    x.strokeStyle = cols3[o];
+    x.beginPath();
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        if (own[j * cols + i] != o) continue;
+        const px = i * cell;
+        const py = j * cell;
+        if (i == cols - 1 || own[j * cols + i + 1] != o) { x.moveTo(px + cell, py); x.lineTo(px + cell, py + cell); }
+        if (i == 0 || own[j * cols + i - 1] != o) { x.moveTo(px, py); x.lineTo(px, py + cell); }
+        if (j == rows - 1 || own[(j + 1) * cols + i] != o) { x.moveTo(px, py + cell); x.lineTo(px + cell, py + cell); }
+        if (j == 0 || own[(j - 1) * cols + i] != o) { x.moveTo(px, py); x.lineTo(px + cell, py); }
+      }
+    }
+    x.stroke();
+  }
+  x.globalAlpha = 1;
 }
 
 // Tap on the map: select a fleet, select a world, or set the selected fleet's destination.

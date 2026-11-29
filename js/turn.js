@@ -4,15 +4,19 @@ function endTurn() {
   if (G.over) return;
   G.ev = [];
 
-  // Auto-scouts (scanning actively): send each idle one to the nearest world whose habitability
-  // you don't know yet.
+  // Auto-scouts: first fly (passively) to the world they start exploring from; from there,
+  // scanning actively, visit the nearest world you haven't surveyed yet, one after another.
   G.fl
     .filter(f => f.o == 0 && f.auto != null && !moving(f))
     .forEach(f => {
       const c = G.pl[f.auto];
-      f.scan = 'active';
+      if (!f.autoLive) {
+        if (f.at != c.id) return (f.dest = c.id);
+        f.autoLive = true;
+        f.scan = 'active';
+      }
       const t = G.pl
-        .filter(p => !(p.k && p.k.h) && p.o != 0 && !G.fl.some(g => g.o == 0 && g.dest == p.id))
+        .filter(p => !surveyed(p) && p.o != 0 && !G.fl.some(g => g.o == 0 && g.dest == p.id))
         .sort((a, b) => dist(a, c) - dist(b, c))[0];
       if (t) f.dest = t.id;
       else {
@@ -163,6 +167,11 @@ function endTurn() {
       } else if (f.dest != null) {
         f.at = t.id;
         f.dest = null;
+        // An auto-scout reaching the world it explores from starts scanning actively right away.
+        if (f.auto == t.id && !f.autoLive) {
+          f.autoLive = true;
+          f.scan = 'active';
+        }
         if (f.o == 0) evt(kind, fname(f) + ' (' + desc(f) + ') arrived at ' + t.n + '.', t.id, f.id);
       } else {
         f.at = null;

@@ -73,7 +73,7 @@ function partLabel(k) {
   if (x.jm) bits.push(`missiles -${12 * x.jm}%, hides details, noisy`);
   if (x.ck) bits.push('stealth' + (x.ck > 1 ? ' x' + x.ck : ''));
   if (x.col) bits.push(x.col + 'k colonists');
-  if (x.ns) bits.push('scan range' + (x.ns > 1 ? ' x' + x.ns : ''));
+  if (x.ns) bits.push('scanner strength ' + x.ns + ', stacking gives diminishing range');
   bits.push('mass ' + x.m);
   return `${x.n} (${bits.join(', ')})`;
 }
@@ -82,16 +82,26 @@ function partLabel(k) {
 // fr = the share of the range that gives full detail (the rest shows presence only).
 const SCN = [
   0,
-  { n: 'Basic', r: 90, c: [0, 0, 0, 0], fr: 0.4 },
-  { n: 'Long-range', r: 150, c: [26, 0, 0, 2], req: 1, fr: 0.45 },
-  { n: 'Deep-space', r: 240, c: [50, 0, 1, 4], req: 3, fr: 0.5 },
-  { n: 'Penetrating', r: 330, c: [85, 0, 2, 8], req: 5, fr: 0.55 },
-  { n: 'Hyper-wave', r: 430, c: [120, 0, 3, 10], req: 7, fr: 0.6 },
+  { n: 'Basic', r: 70, c: [0, 0, 0, 0], fr: 0.5 },
+  { n: 'Long-range', r: 110, c: [26, 0, 0, 2], req: 1, fr: 0.55 },
+  { n: 'Deep-space', r: 170, c: [50, 0, 1, 4], req: 3, fr: 0.6 },
+  { n: 'Penetrating', r: 230, c: [85, 0, 2, 8], req: 5, fr: 0.65 },
+  { n: 'Hyper-wave', r: 300, c: [120, 0, 3, 10], req: 7, fr: 0.7 },
 ];
+// Planetary scanners from this level survey worlds (exact habitability and minerals) within
+// their full-detail zone; otherwise only a fleet in orbit can.
+const SURVEY_SCANNER = 4;
+// Ship scanners: range (SCAN_BASE + SCAN_PER_TECH x Scanners level) x strength ^ SCAN_STACK,
+// where strength is the total of the ship's scanner modules (an Advanced scanner counts 2).
+// So 2 scanners see 27% further than 1, and 6 only 87% further. Ships with none see SCAN_NONE.
+const SCAN_BASE = 70;
+const SCAN_PER_TECH = 15;
+const SCAN_STACK = 0.35;
+const SCAN_NONE = 40;
 // Fleet scanners: full detail within this share of their range (+ per Scanners level, capped).
-const FLEET_DETAIL = 0.4;
+const FLEET_DETAIL = 0.5;
 const FLEET_DETAIL_PER_TECH = 0.04;
-const FLEET_DETAIL_MAX = 0.7;
+const FLEET_DETAIL_MAX = 0.8;
 
 // 8x8 pixel silhouettes for each hull, used by icon() in ui.js.
 const SHAPES = [
@@ -178,7 +188,7 @@ const FLD_INFO = {
   p: 'Engine thrust +10% per level, so ships are faster. Unlocks ion, fusion and warp drives, and (with Armor) the Dreadnought hull.',
   a: 'Ship and defense armor +12% per level. Unlocks better armor, shields and deflectors, tougher defenses, and the Battleship and Dreadnought hulls.',
   e: 'Goods output +8% per level on every world. Unlocks the Habitat module (50k colonists).',
-  s: 'Planetary scanner range +5% and fleet scanner range +25 ly per level; each level cuts enemy stealth by 5% and widens fleet scanners’ full-detail zone. Unlocks better scanners; from level 3, fleets with scanners survey worlds from a distance.',
+  s: 'Planetary scanner range +5% and fleet scanner range +15 ly per level; each level cuts enemy stealth by 5% and widens fleet scanners’ full-detail zone. Unlocks better scanners; from Penetrating scanners (level 5), worlds can be surveyed from a distance.',
   c: 'Cloaks give +4% more stealth per level. Unlocks jammers (1), cloaks (2), blackout jammers (4) and phase cloaks (5).',
 };
 
@@ -192,6 +202,9 @@ const ACTIVE_EXPOSURE = 1.5; // enemies spot an actively scanning fleet from thi
 const INTEL_PLANET = 0.08; // from a planetary scanner
 const INTEL_ACTIVE = 0.25; // from a fleet scanning actively
 const INTEL_PASSIVE = 0.1; // from a fleet scanning passively
+
+// Territory borders (map layer): space within this many ly of a world belongs to its owner.
+const TERR_RANGE = 70;
 
 // Scrapping returns this share of a ship's cost to the world that dismantles it.
 const SCRAP_RETURN = 0.8;

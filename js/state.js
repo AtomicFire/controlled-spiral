@@ -120,7 +120,8 @@ function ds(P, d) {
     jm,
     hp: (H.hp + sum('hp')) * (1 + 0.12 * P.t.a) * (H.armorX || 1),
     col: sum('col'),
-    scan: ns ? Math.round((100 + 25 * P.t.s) * (1 + 0.6 * (ns - 1))) : 0,
+    // Scanner range: stacking more scanners helps less and less (strength ^ SCAN_STACK).
+    scan: ns ? Math.round((SCAN_BASE + SCAN_PER_TECH * P.t.s) * Math.pow(ns, SCAN_STACK)) : 0,
     ns,
     cloak,
     // Evasion (before the fleet's scanner mode): small ships dodge more.
@@ -159,9 +160,9 @@ function fs(f) {
 const evasion = (t, f) =>
   Math.min(EVADE_MAX, t.ev + (f && f.scan != 'active' ? EVADE_PASSIVE : 0) + (t.atk == 0 ? EVADE_UNARMED : 0));
 
-// How far fleet f's scanners see: fleets without a scanner module still see 55 ly.
+// How far fleet f's scanners see: fleets without a scanner module still see SCAN_NONE ly.
 // Passive scanning cuts the range (but keeps the fleet harder to spot).
-const fleetScan = f => (fs(f).scan || 55) * (f.scan == 'active' ? 1 : PASSIVE_SCAN);
+const fleetScan = f => (fs(f).scan || SCAN_NONE) * (f.scan == 'active' ? 1 : PASSIVE_SCAN);
 
 // The share of a fleet scanner's range that gives full detail, for player P.
 const detailShare = P => Math.min(FLEET_DETAIL_MAX, FLEET_DETAIL + FLEET_DETAIL_PER_TECH * P.t.s);
@@ -169,12 +170,14 @@ const detailShare = P => Math.min(FLEET_DETAIL_MAX, FLEET_DETAIL + FLEET_DETAIL_
 // New fleets scan passively; auto-scouting switches a fleet to active (see setAuto).
 const defaultScanMode = () => 'passive';
 
-// Turn auto-scouting on (from world id `from`) or off (null). Auto-scouts scan actively.
+// Turn auto-scouting on (from world id `from`) or off (null). The fleet flies to `from`
+// scanning passively (so it doesn't give away where it came from), then scans actively while
+// it explores (f.autoLive). Turning it off goes back to passive.
 function setAuto(f, from) {
   const was = f.auto != null;
   f.auto = from;
-  if (from != null) f.scan = 'active';
-  else if (was) f.scan = 'passive';
+  f.autoLive = false;
+  if (was || from != null) f.scan = 'passive';
 }
 
 // Where fleet f is heading: an enemy fleet it's intercepting (f.tgt = fleet id), a planet
@@ -292,15 +295,17 @@ function q(p, t, d) {
   p.q.push(item);
 }
 
+// " (surveys worlds from a distance)" for planetary scanners that can.
+const scanNote = S => (SCN.indexOf(S) >= SURVEY_SCANNER ? ' (surveys worlds from a distance)' : '');
+
 // Everything player P's tech currently allows (part ids, scanner levels, defense types), as
 // readable names. Used to spot what a research breakthrough just unlocked.
 function unlocked(P) {
   return [
     ...HULLS.filter(H => H.req && ok(P, H.req)).map(H => H.n + ' (hull)'),
     ...Object.values(PARTS).filter(x => x.req && ok(P, x.req)).map(x => x.n + ' (ship part)'),
-    ...SCN.filter((S, i) => i > 1 && ok(P, { s: S.req })).map(S => S.n + ' scanner'),
+    ...SCN.filter((S, i) => i > 1 && ok(P, { s: S.req })).map((S, i) => S.n + ' scanner' + scanNote(S)),
     ...DEFS.filter((D, i) => i > 0 && ok(P, D.req)).map(D => D.n + ' (defense)'),
-    ...(P.t.s >= 3 ? ['Distant surveys by fleet scanners'] : []),
   ];
 }
 
@@ -315,9 +320,8 @@ function unlocksAt(k, lv) {
   Object.values(PARTS).forEach(x => {
     if (x.req && x.req[k] == lv) out.push(x.n + ' ship part' + other(x.req));
   });
-  if (k == 's') SCN.forEach((S, i) => i > 1 && S.req == lv && out.push(S.n + ' scanner'));
+  if (k == 's') SCN.forEach((S, i) => i > 1 && S.req == lv && out.push(S.n + ' scanner' + scanNote(S)));
   DEFS.forEach(D => D.req[k] == lv && out.push(D.n + ' defense' + other(D.req)));
-  if (k == 's' && lv == 3) out.push('distant surveys by fleet scanners');
   return out;
 }
 
@@ -377,7 +381,7 @@ function newGame(ri) {
     ev: [], // this turn's events
     reps: [], // recent turn reports
     met: {}, // rivals contacted
-    ly: { scan: 1, fleets: 1, routes: 1, labels: 1, hab: 1 }, // map layers
+    ly: { scan: 1, fleets: 1, routes: 1, labels: 1, hab: 1, terr: 1 }, // map layers
     z: 1, // zoom
     cx: null, // map centre (null = default)
     cy: null,
@@ -485,15 +489,19 @@ function newGame(ri) {
 // Scanners show presence out to their full range, but full detail only within part of it
 // (fr), and intelligence chances fall off with distance.
 
-// Every scanner player o has: position, range r, full-detail share fr, and intel chance per turn.
+// Every scanner player o has: position, range r, full-detail share fr, intel chance per turn,
+// and who/how it is (for "spotted by" text).
 function scanners(o) {
   const out = [];
   G.pl.forEach(p => {
-    if (p.o == o) out.push({ x: p.x, y: p.y, r: psr(p), fr: SCN[p.sc || 1].fr, intel: INTEL_PLANET });
+    if (p.o == o) out.push({ x: p.x, y: p.y, r: psr(p), fr: SCN[p.sc || 1].fr, intel: INTEL_PLANET, who: p.n, how: SCN[p.sc || 1].n + ' planetary scanner' });
   });
   const fr = detailShare(G.P[o]);
   G.fl.forEach(f => {
-    if (f.o == o) out.push({ x: f.x, y: f.y, r: fleetScan(f), fr, intel: f.scan == 'active' ? INTEL_ACTIVE : INTEL_PASSIVE });
+    if (f.o == o) {
+      const how = (fs(f).scan ? '' : 'basic sensors, ') + (f.scan == 'active' ? 'active scan' : 'passive scan');
+      out.push({ x: f.x, y: f.y, r: fleetScan(f), fr, intel: f.scan == 'active' ? INTEL_ACTIVE : INTEL_PASSIVE, who: fname(f), how });
+    }
   });
   return out;
 }
@@ -524,22 +532,38 @@ function clarity(o, x, y, src = scanners(o)) {
 // Cloaks shrink the range scanners see it from (the viewer's Scanners tech counters this);
 // scanning actively makes a fleet easier to spot. Jammers make it harder to identify (you must
 // be closer for full detail), but their noise gives it away to nearby worlds and fleets.
-function detFleet(f, o = 0, src) {
-  if (f.o == o) return 2;
+// detFleetInfo also says which of o's scanners gives the best view (the closest one, among
+// those giving the best level): {d, by: scanner, dd: distance, heard: true if only jammer noise}.
+function detFleetInfo(f, o = 0, src) {
+  if (f.o == o) return { d: 2 };
   const s = fs(f);
   const cloak = Math.max(0, s.cloak - CLOAK_SCAN_COUNTER * G.P[o].t.s);
   const expose = f.scan == 'active' ? ACTIVE_EXPOSURE : 1;
-  let d = 0;
+  let best = { d: 0, dd: 1e9 };
   (src || scanners(o)).forEach(sc => {
     const range = sc.r * (1 - cloak) * expose;
     const dd = dist(sc, f);
-    if (dd <= range) d = Math.max(d, dd <= range * sc.fr * (1 - s.noise) ? 2 : 1);
+    if (dd > range) return;
+    const d = dd <= range * sc.fr * (1 - s.noise) ? 2 : 1;
+    if (d > best.d || (d == best.d && dd < best.dd)) best = { d, by: sc, dd };
   });
-  if (!d && s.jm > 0) {
+  if (!best.d && s.jm > 0) {
     const heard = NOISE_RANGE + NOISE_RANGE_PER_JAMMER * Math.sqrt(s.jm);
-    if (G.pl.some(p => p.o == o && dist(p, f) <= heard) || G.fl.some(g => g.o == o && dist(g, f) <= heard)) d = 1;
+    const ears = [...G.pl.filter(p => p.o == o).map(p => ({ x: p.x, y: p.y, who: p.n })), ...G.fl.filter(g => g.o == o).map(g => ({ x: g.x, y: g.y, who: fname(g) }))];
+    const near = ears.map(e => [dist(e, f), e]).filter(([dd]) => dd <= heard).sort((a, b) => a[0] - b[0])[0];
+    if (near) best = { d: 1, by: near[1], dd: near[0], heard: true };
   }
-  return d;
+  return best;
+}
+const detFleet = (f, o = 0, src) => detFleetInfo(f, o, src).d;
+
+// How you're seeing enemy fleet f, e.g. "Spotted by Vela Fleet 2 (active scan) at 40 ly: full detail."
+function spottedText(f) {
+  const i = detFleetInfo(f);
+  if (!i.d || !i.by) return '';
+  const what = i.d == 2 ? 'full detail' : 'presence only';
+  if (i.heard) return `Heard by ${i.by.who} at ${Math.round(i.dd)} ly: its jammers\u2019 noise gives it away (${what}).`;
+  return `Spotted by ${i.by.who} (${i.by.how}) at ${Math.round(i.dd)} ly: ${what}.`;
 }
 
 // How many ships you can tell enemy fleet f has, e.g. "3 ships" or "size unknown (jamming)".
@@ -558,20 +582,30 @@ function surveyText(p) {
   );
 }
 
-// Can player o (default you) see planet p's habitability and minerals? Needs a fleet there,
-// or (Scanners 3+) a fleet scanner within half range, or a Deep-space+ planetary scanner's
-// full-detail zone.
-function habDet(p, o = 0) {
-  const T = G.P[o].t.s;
-  return (
-    p.o == o ||
-    G.fl.some(f => f.o == o && (f.at == p.id || (T >= 3 && fs(f).scan && dist(f, p) <= fleetScan(f) / 2))) ||
-    G.pl.some(q => q.o == o && (q.sc || 1) >= 3 && dist(q, p) <= psr(q) * SCN[q.sc].fr)
-  );
+// What player o (default you) can learn of planet p's habitability and minerals:
+//   2 = surveyed: exact habitability and minerals. Needs one of o's fleets in orbit (parked at
+//       the world at the end of a turn), or a Penetrating+ planetary scanner's full-detail zone.
+//   1 = scanned from a distance (within any of o's scanner ranges, e.g. a flyby): only a rough
+//       habitability band (see habBand), no minerals.
+//   0 = nothing.
+function habDet(p, o = 0, src) {
+  if (p.o == o) return 2;
+  if (G.fl.some(f => f.o == o && f.at == p.id && !moving(f))) return 2;
+  if (G.pl.some(q => q.o == o && (q.sc || 1) >= SURVEY_SCANNER && dist(q, p) <= psr(q) * SCN[q.sc].fr)) return 2;
+  return detAt(o, p.x, p.y, src) ? 1 : 0;
+}
+const surveyed = p => p.o == 0 || (p.k && p.k.h >= 2);
+
+// Rough habitability band from a distant scan: [label, colour var].
+function habBand(h) {
+  if (h == 0) return ['hostile', '--bad'];
+  if (h < 34) return ['poor', '--p1'];
+  if (h < 67) return ['fair', '--ok'];
+  return ['good', '--ok'];
 }
 
-// Population as you see it: exact when seen clearly, else a rough estimate (to 25k).
-const popSeen = (p, c) => (c >= 0.5 ? { pop: Math.round(p.pop), approx: false } : { pop: Math.max(25, Math.round(p.pop / 25) * 25), approx: true });
+// Population as you see it: exact for worlds you have a fleet orbiting, else a rough estimate (to 25k).
+const popSeen = (p, orbit) => (orbit ? { pop: Math.round(p.pop), approx: false } : { pop: Math.max(25, Math.round(p.pop / 25) * 25), approx: true });
 
 // Update what you know about planets, and report surveys, first sightings and intelligence.
 function scan() {
@@ -584,11 +618,12 @@ function scan() {
       G.met[p.o] = 1;
       evt('detect', 'First contact: ' + NAMEP[p.o] + ' world ' + p.n + ' detected.', p.id);
     }
-    const knewHab = p.k && p.k.h;
-    const seen = d == 2 ? popSeen(p, clarity(0, p.x, p.y, src)) : { pop: null, approx: false };
-    p.k = { o: p.o, pop: seen.pop, approx: seen.approx, t: G.turn, h: knewHab || habDet(p) };
+    const knewHab = (p.k && p.k.h) || 0;
+    const orbit = G.fl.some(f => f.o == 0 && f.at == p.id && !moving(f));
+    const seen = d == 2 ? popSeen(p, orbit) : { pop: null, approx: false };
+    p.k = { o: p.o, pop: seen.pop, approx: seen.approx, t: G.turn, h: Math.max(knewHab, habDet(p, 0, src)) };
     // First survey of a world that isn't yours: report what's there.
-    if (!knewHab && p.k.h && p.o != 0) evt('scout', p.n + ' surveyed: ' + surveyText(p) + '.', p.id);
+    if (knewHab < 2 && p.k.h == 2 && p.o != 0) evt('scout', p.n + ' surveyed: ' + surveyText(p) + '.', p.id);
   });
 
   G.fl.forEach(f => {
@@ -672,7 +707,7 @@ function aiScan(o) {
   G.pl.forEach(p => {
     if (p.o != o && !detAt(o, p.x, p.y, src)) return;
     const old = P.know[p.id];
-    P.know[p.id] = { o: p.o, t: G.turn, h: (old && old.h) || habDet(p, o) };
+    P.know[p.id] = { o: p.o, t: G.turn, h: Math.max((old && old.h) || 0, habDet(p, o, src)) };
   });
 }
 
