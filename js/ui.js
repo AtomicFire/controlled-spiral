@@ -549,31 +549,49 @@ function designNew() {
 
 // ---------- Research tab ----------
 
+// Research points per turn for player P at its current share, and each field's progress text
+// (share, points, turns to the next level). Recomputed live as the sliders move.
+function researchStats(P, o = 0) {
+  const perTurn = G.pl.filter(p => p.o == o).reduce((a, p) => a + Math.floor((res(p) * P.pct) / 100), 0) * pace('research');
+  const share = researchShare(P);
+  const rows = {};
+  for (const f in FLD) {
+    const pts = perTurn * share[f];
+    const t = pts ? Math.ceil((rc(P.t[f]) - P.rp[f]) / pts) : null;
+    rows[f] = `${R0(share[f] * 100)}% \u00b7 ${Math.floor(P.rp[f])} / ${rc(P.t[f])}${t != null ? ` \u00b7 ~${turnsText(t)}` : ' \u00b7 no progress'}`;
+  }
+  return { perTurn, rows };
+}
+
+// Update the Research tab's numbers in place (so dragging a slider isn't interrupted).
+function updateResearch() {
+  const st = researchStats(G.P[0]);
+  const pt = $('#rpt');
+  if (pt) pt.textContent = `(${st.perTurn.toFixed(1)} points per turn)`;
+  for (const f in st.rows) {
+    const el = $('#rs-' + f);
+    if (el) el.textContent = st.rows[f];
+  }
+}
+
 function pRes() {
   const P = G.P[0];
-  const perTurn = G.pl.filter(p => p.o == 0).reduce((a, p) => a + Math.floor((res(p) * P.pct) / 100), 0) * pace('research');
-  const share = researchShare(P);
+  const st = researchStats(P);
   const k = P.fld;
   const lv = P.t[k];
-  const eta = f => {
-    const pts = perTurn * share[f];
-    return pts ? Math.ceil((rc(P.t[f]) - P.rp[f]) / pts) : null;
-  };
 
   let s =
-    `<h3>Research</h3><p>Share of goods spent on research: <b id=pv>${P.pct}%</b> <span class=mu>(${perTurn.toFixed(1)} points per turn)</span></p>` +
+    `<h3>Research</h3><p>Share of goods spent on research: <b id=pv>${P.pct}%</b> <span class=mu id=rpt>(${st.perTurn.toFixed(1)} points per turn)</span></p>` +
     `<input type=range id=rng min=0 max=60 value=${P.pct} style="width:100%">` +
     `<p>Focus: <b id=fov>${P.focus}%</b> of research goes to the focus field; the rest is shared equally by the others.</p>` +
     `<input type=range id=foc min=20 max=100 step=5 value=${P.focus} style="width:100%">` +
     '<p class=mu>Pick the focus field. Each field keeps its own progress.</p>' +
     Object.keys(FLD)
-      .map(f => {
-        const t = eta(f);
-        return (
+      .map(
+        f =>
           `<div class=row><span><button data-a=fld data-v=${f} class="${k == f ? 'on' : ''}">${FLD[f]} L${P.t[f]}</button></span>` +
-          `<span class=mu>${R0(share[f] * 100)}% · ${Math.floor(P.rp[f])} / ${rc(P.t[f])}${t != null ? ` · ~${t} turns` : ''}</span></div>`
-        );
-      })
+          `<span class=mu id=rs-${f}>${st.rows[f]}</span></div>`
+      )
       .join('');
 
   // Details of the focus field.
@@ -891,14 +909,20 @@ document.addEventListener('click', e => {
   const a = b.dataset.a;
   const v = b.dataset.v;
   // Save-list buttons also work on the start screen, before any game exists.
-  if (a == 'load' || a == 'delsave') {
+  // Deleting asks for a second click (Confirm delete) in the list itself.
+  if (['load', 'delsave', 'delyes', 'delno'].includes(a)) {
+    SAVE_UI.msg = '';
     if (a == 'load') {
+      SAVE_UI.del = null;
       const err = loadGame(v);
-      if (err) alert(err);
-      return;
-    }
-    if (!confirm(`Delete the saved game "${v}"? This can't be undone.`)) return;
-    deleteSave(v);
+      if (!err) return;
+      SAVE_UI.msg = err;
+    } else if (a == 'delsave') SAVE_UI.del = v;
+    else if (a == 'delyes') {
+      deleteSave(v);
+      SAVE_UI.del = null;
+      SAVE_UI.msg = `Deleted "${esc(v)}".`;
+    } else SAVE_UI.del = null;
     return G && G.menu ? render() : intro();
   }
   if (!G) return;
@@ -1073,9 +1097,11 @@ document.addEventListener('input', e => {
   if (t.id == 'rng') {
     G.P[0].pct = +t.value;
     $('#pv').textContent = t.value + '%';
+    updateResearch();
   } else if (t.id == 'foc') {
     G.P[0].focus = +t.value;
     $('#fov').textContent = t.value + '%';
+    updateResearch();
   } else if (t.id.startsWith('sp-')) {
     // Start screen pace sliders.
     PACE_PICK[t.id.slice(3)] = +t.value;
