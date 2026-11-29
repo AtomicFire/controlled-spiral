@@ -148,7 +148,7 @@ function q(p, t, d) {
 
 // ---------- New game ----------
 
-// Galaxy shape, rolled once per game in newGame: number of arms (2 reads best with 72 stars),
+// Galaxy shape, rolled once per game in newGame: number of arms (2 reads best),
 // how far they wind, and a random rotation so each game's galaxy faces a different way.
 let GAL = { arms: 2, turns: 1.1, rot: 0 };
 
@@ -232,7 +232,7 @@ function newGame(ri) {
     if (G.pl.every(p => Math.hypot(p.x - x, p.y - y) > minGap)) {
       G.pl.push({
         id: G.pl.length,
-        n: NAMES[G.pl.length],
+        n: starName(G.pl.length),
         x,
         y,
         temp: rr(0, 100),

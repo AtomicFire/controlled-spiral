@@ -78,11 +78,32 @@ const NAMES = (
   'Quill Rhea Sable Tarn Ulva Vesk Wren Xanth Yarrow Zeta Altair Boreas Calix Dray Elan Fornax ' +
   'Gale Heron Isen Kiln Arcus Belen Corvo Dusk Ember Faro Glint Hydra Indra Juno Karst Lumen Mira ' +
   'Nadir Onyx Pavo Quorin Rook Selk Thule Umber Vela Wyth Xeno Ysolde Zephyr Auriga Brisa Cinder ' +
-  'Delta Ester Frost Gryph Halcyon Iota Jade'
+  'Delta Ester Frost Gryph Halcyon Iota Jade Argent Bryn Coral Dunmore Erebus Fjord Galen Hesper ' +
+  'Ilex Jovian Kova Lethe Marrow Nimbus Osric Petra Quell Riven Solace Tycho Ursa Vantor Wilder ' +
+  'Xyla Yonder Zircon Aster Bellis'
 ).split(' ');
 
-// Galaxy size in ly, number of stars (one name each), and worlds needed to win (half).
-const GW = 1600;
-const GH = 1060;
-const NPL = NAMES.length;
-const WIN = Math.ceil(NPL / 2);
+// Star i's name. If there are more stars than names, names repeat with a numeral: "Aldera II".
+const ROMAN = ['', '', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
+const starName = i => {
+  const round = Math.floor(i / NAMES.length) + 1;
+  return NAMES[i % NAMES.length] + (ROMAN[round] ?? ' ' + round);
+};
+
+// Star counts the player can choose from on the start screen. Raise MAX_STARS freely:
+// the galaxy grows to fit, and names repeat with numerals once the list runs out.
+const MIN_STARS = 24;
+const MAX_STARS = 100;
+const DEFAULT_STARS = 72;
+
+// Per-game galaxy settings, set by setGalaxySize: number of stars, map size in ly (scaled
+// so star density stays the same whatever the count), and worlds needed to win (half).
+let NPL, GW, GH, WIN;
+function setGalaxySize(n) {
+  const k = Math.sqrt(n / 72); // 72 stars = 1600 x 1060 ly
+  NPL = n;
+  GW = Math.round(1600 * k);
+  GH = Math.round(1060 * k);
+  WIN = Math.ceil(n / 2);
+}
+setGalaxySize(DEFAULT_STARS);

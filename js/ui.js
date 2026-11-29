@@ -486,11 +486,14 @@ document.addEventListener('click', e => {
   render();
 });
 
-// Research slider updates live without a full re-render.
+// Sliders update live without a full re-render: research share, and star count on the start screen.
 document.addEventListener('input', e => {
   if (e.target.id == 'rng') {
     G.P[0].pct = +e.target.value;
     $('#pv').textContent = e.target.value + '%';
+  } else if (e.target.id == 'ns') {
+    setGalaxySize(+e.target.value);
+    $('#nsv').innerHTML = galaxySizeText();
   }
 });
 
@@ -516,12 +519,19 @@ addEventListener('resize', () => G && draw());
 
 // ---------- Intro screen ----------
 
+// e.g. "72 stars, 1600 x 1060 ly. Hold 36 to win."
+const galaxySizeText = () => `<b>${NPL} stars</b>, ${GW} x ${GH} ly. Hold ${WIN} to win.`;
+
+// Start screen: pick the galaxy size (kept from the last game), then a race to begin.
 function intro() {
   $('#rp').style.display = 'none';
   $('#ov').style.display = 'block';
   $('#ov').innerHTML =
     '<div><h1>Stellar Conflict Test</h1><p>Settle worlds that suit your race, mine minerals, design ships and outgrow ' +
-    `two rival empires. Hold ${WIN} of ${NPL} worlds to win.</p><p class=mu>Pick your race:</p>` +
+    'two rival empires. Hold half the worlds in the galaxy to win.</p>' +
+    `<p class=mu>Galaxy size: <span id=nsv>${galaxySizeText()}</span></p>` +
+    `<input type=range id=ns min=${MIN_STARS} max=${MAX_STARS} value=${NPL} style="width:100%" aria-label="Number of stars">` +
+    `<p class=mu>Pick your race to begin:</p>` +
     RACES.map(
       (r, i) => `<button class=r onclick="newGame(${i})"><b>${r.n}</b><br><span class=mu>${r.note}</span></button>`
     ).join('') +
