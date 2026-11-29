@@ -1,0 +1,268 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stellar Conflict Test</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--pn:#131a33;--ln:#2a3566;--tx:#dfe6ff;--mu:#8a94c0;--p0:#4fd1c5;--p1:#f6ad55;--p2:#fc6f8f;--un:#6b76a8;--ok:#58d68d;--bad:#e5604d;--rs:#f2d64b;--fe:#e8894a;--bo:#6db3ff;--ge:#58d68d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#eef1f8;--pn:#fff;--ln:#c5cde6;--tx:#17203f;--mu:#5b6488;--p0:#0e8f86;--p1:#c26d0a;--p2:#c42f58;--un:#8a93b8;--ok:#1f9d55;--bad:#c0392b;--rs:#a38200;--fe:#b8560f;--bo:#1b6fc4;--ge:#1f9d55}}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.35 'Barlow Semi Condensed',system-ui,sans-serif;display:flex;flex-direction:column}
+#top{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--ln)}
+#hud{font-weight:600}
+#map{flex:1 1 44%;min-height:0;position:relative}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+#panel{flex:0 0 42%;overflow:auto;border-top:1px solid var(--ln);background:var(--pn);padding:0 12px 12px}
+#tabs{display:flex;gap:6px;position:sticky;top:0;background:var(--pn);padding:8px 0;overflow-x:auto}
+button,select,input[type=text]{font:inherit;color:var(--tx);background:transparent;border:1px solid var(--ln);border-radius:6px;padding:5px 10px;margin:2px 4px 2px 0}
+button.on,#end{background:var(--p0);color:#06231f;border-color:var(--p0);font-weight:700}
+button:focus-visible,select:focus-visible{outline:2px solid var(--p0)}
+h3{margin:8px 0 4px;font-size:18px}p{margin:4px 0}.mu{color:var(--mu)}.bd{color:var(--bad);font-weight:700}.r0{color:var(--rs)}.r1{color:var(--fe)}.r2{color:var(--bo)}.r3{color:var(--ge)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:1px solid var(--ln);padding:2px 0}
+.ev,#body .pre{white-space:pre-line}
+.ovl{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 93%,transparent);display:none;padding:20px;overflow:auto;z-index:5}
+.ovl>div{margin:auto;max-width:520px;width:100%}.ovl h1{margin:0 0 6px;font-size:30px}
+#ov button.r{display:block;width:100%;text-align:left;margin:8px 0;padding:10px 12px}
+#mc{position:absolute;top:6px;right:6px;display:flex;flex-direction:column;gap:3px}#mc button{margin:0;min-width:48px;background:var(--pn);opacity:.92}#lyr{position:absolute;top:6px;right:64px;background:var(--pn);border:1px solid var(--ln);border-radius:6px;padding:6px 10px;display:none}
+</style></head><body>
+<div id="top"><div id="hud"></div><button id="end">End turn</button></div>
+<div id="map"><canvas id="cv"></canvas><div id=mc><button data-a=zi>Zoom +</button><button data-a=zo>Zoom -</button><button data-a=zf>Fit</button><button data-a=zc>Center</button><button data-a=lyo>Layers</button></div><div id=lyr></div></div>
+<div id="panel"><div id="tabs"></div><div id="body"></div></div>
+<div id="rp" class="ovl"></div><div id="ov" class="ovl"></div>
+<script>
+const $=s=>document.querySelector(s),R=Math.random,rr=(a,b)=>a+Math.floor(R()*(b-a));
+const HULLS=[{n:'Scout',s:2,c:[3,2,0,1],hp:15},{n:'Frigate',s:4,c:[8,6,2,2],hp:40},{n:'Cruiser',s:6,c:[15,12,5,4],hp:90},{n:'Colony hull',s:3,c:[10,4,0,6],hp:25}];
+const PARTS={none:{n:'Empty',c:[0,0,0,0]},eng:{n:'Engine (thrust 40, mass 5)',c:[2,1,0,0]},ion:{n:'Ion drive (thrust 100, mass 8)',c:[6,2,0,2],req:{p:2}},
+ beam:{n:'Beam (10 dmg)',c:[3,0,1,0]},mis:{n:'Missile (14 dmg)',c:[4,0,3,0],req:{w:1}},rail:{n:'Railgun (22 dmg)',c:[8,3,4,2],req:{w:3}},
+ arm:{n:'Armor (+25 hp)',c:[2,2,0,0]},shd:{n:'Shield (-10% beam dmg)',c:[4,0,0,3],req:{a:2}},jam:{n:'Jammer (-12% missile dmg)',c:[4,0,0,4],req:{a:1}},
+ col:{n:'Colonists (25k)',c:[4,1,0,2]},scan:{n:'Scanner (stacks range, mass 2)',c:[2,0,0,1]}};
+HULLS.forEach((h,i)=>h.m=[10,30,70,25][i]);
+const PM={eng:5,ion:8,beam:4,mis:4,rail:9,arm:8,shd:5,jam:3,col:6,scan:2},TH={eng:40,ion:100},SF=[0,.4,.5,1,1];
+const KEY='<span class=mu>Key: </span><span class=r0>industry</span>/<span class=r1>iron</span>/<span class=r2>boron</span>/<span class=r3>germanium</span>';
+const SHAPES=[['...##...','...##...','..####..','..####..','.######.','.######.','..#..#..','........'],['..####..','.######.','########','########','########','.######.','..#..#..','........'],['...##...','..####..','.######.','########','########','########','##.##.##','#......#'],['..####..','.######.','########','########','########','########','.######.','..####..']];
+const PCOL={eng:'#f6ad55',ion:'#fc6f8f',beam:'#e5604d',mis:'#ff9f43',rail:'#d63031',arm:'#b2bec3',shd:'#74b9ff',jam:'#a29bfe',col:'#58d68d',scan:'#4fd1c5'};
+function icon(d,px){const sh=SHAPES[d.h],cells=[];sh.forEach((r,y)=>[...r].forEach((c,x)=>{if(c=='#')cells.push([x,y])}));
+ let o=`<svg width='${8*px}' height='${8*px}' viewBox='0 0 8 8' shape-rendering='crispEdges' style='vertical-align:middle'>`+cells.map(([x,y])=>`<rect x='${x}' y='${y}' width='1' height='1' fill='var(--un)'/>`).join('');
+ const ps=d.s.filter(k=>PCOL[k]),has=(k,a)=>a.includes(k),eng=ps.filter(k=>has(k,['eng','ion'])),wp=ps.filter(k=>has(k,['beam','mis','rail'])),ot=ps.filter(k=>!has(k,['eng','ion','beam','mis','rail'])),used=new Set(),cd=(a,b)=>Math.abs(a[0]-3.5)-Math.abs(b[0]-3.5),
+ top=[...cells].sort((a,b)=>a[1]-b[1]||cd(a,b)),bot=[...cells].sort((a,b)=>b[1]-a[1]||cd(a,b)),mid=[...cells].sort((a,b)=>(Math.abs(a[0]-3.5)+Math.abs(a[1]-3.5))-(Math.abs(b[0]-3.5)+Math.abs(b[1]-3.5))),
+ put=(k,l)=>{const c=l.find(c=>!used.has(c));if(c){used.add(c);o+=`<rect x='${c[0]}' y='${c[1]}' width='1' height='1' fill='${PCOL[k]}'/>`}};
+ wp.forEach(k=>put(k,top));eng.forEach(k=>put(k,bot));ot.forEach(k=>put(k,mid));return o+'</svg>'}
+const psr=p=>SCN[p.sc||1].r*(1+.05*G.P[p.o].t.s);
+const SCN=[0,{n:'Basic',r:90,c:[0,0,0,0]},{n:'Long-range',r:150,c:[20,0,0,5],req:1},{n:'Deep-space',r:240,c:[40,0,0,10],req:3},{n:'Penetrating',r:330,c:[70,0,5,20],req:5}];
+const RACES=[{n:'Hyper Expander',rate:.2,econ:1,atk:1,note:'Fastest population growth'},{n:'War Monger',rate:.1,econ:1,atk:1.25,note:'Weapons hit 25% harder'},{n:'Jack of All Trades',rate:.13,econ:1.15,atk:1,note:'15% more resources'}];
+const NAMEP=['You','Crimson League','Amber Pact'],COL=['--p0','--p1','--p2'],FLD={w:'Weapons',p:'Propulsion',a:'Armor',e:'Economy',s:'Scanners'};
+const NAMES='Aldera Brix Cygnar Dorne Eston Fenn Garrow Hale Ixion Jarl Kestra Lyra Morrow Nexa Orin Pell Quill Rhea Sable Tarn Ulva Vesk Wren Xanth Yarrow Zeta Altair Boreas Calix Dray Elan Fornax Gale Heron Isen Kiln'.split(' ');
+let G;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),ok=(P,r)=>!r||Object.entries(r).every(([k,v])=>P.t[k]>=v),reqt=r=>Object.entries(r).map(([k,v])=>FLD[k]+' '+v).join(', ');
+const log=m=>{G.log.unshift('T'+G.turn+': '+m);G.log.length=Math.min(G.log.length,60)};
+const evt=(k,t,pid)=>{G.ev.push({k,t,pid});log(t)};
+const hab=(o,p)=>{const P=G.P[o];return Math.max(0,Math.round(100-(Math.abs(p.temp-P.temp)+Math.abs(p.grav-P.grav))))};
+const slots=p=>Math.floor(p.pop/10),cap=p=>hab(p.o,p)*10;
+const res=p=>{const P=G.P[p.o];return Math.floor((p.pop/25+p.fac*.8)*P.r.econ*(1+.08*P.t.e))};
+const rc=l=>Math.round(25*Math.pow(l+1,1.5));
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fname=f=>f.name||'Fleet '+f.id;
+const cf=(a,off=0,fn=Math.ceil)=>a.map((v,i)=>`<span class="r${i+off}">${fn(v)}</span>`).join('/');
+function ds(P,d){const H=HULLS[d.h],c=k=>d.s.filter(x=>x==k).length,cost=[...H.c];d.s.forEach(k=>PARTS[k].c.forEach((v,i)=>cost[i]+=v));
+ const m=(1+.12*P.t.w)*P.r.atk,b=c('beam')*10*m,mi=c('mis')*14*m,ra=c('rail')*22*m,sh=c('shd'),jm=c('jam');
+ const mass=H.m+d.s.reduce((a,k)=>a+(PM[k]||0),0),th=(c('eng')*TH.eng+c('ion')*TH.ion)*(1+.1*P.t.p),ns=c('scan');return{cost,mass,th,spd:Math.min(160,Math.round(10+50*Math.pow(th/mass,.75))),b,mi,ra,atk:b+mi+ra,sh,jm,hp:(H.hp+c('arm')*25+sh*10)*(1+.12*P.t.a),col:c('col')*25,scan:ns?Math.round((100+25*P.t.s)*(1+.6*(ns-1))):0,ns}}
+function fs(f){const P=G.P[f.o];let s={spd:1e9,b:0,mi:0,ra:0,atk:0,hp:0,col:0,sh:0,jm:0,scan:0,n:0};for(const d in f.sh){const n=f.sh[d];if(n<=0)continue;const t=ds(P,P.ds[d]);s.spd=Math.min(s.spd,t.spd);for(const k of['b','mi','ra','atk','hp','col','sh','jm'])s[k]+=t[k]*n;s.scan=Math.max(s.scan,t.scan);s.n+=n}return s}
+function addFleet(o,at,sh){const p=G.pl[at];let f=G.fl.find(f=>f.o==o&&f.at==at&&f.dest==null);if(!f){f={id:G.nid++,o,at,x:p.x,y:p.y,dest:null,sh:{}};G.fl.push(f)}for(const d in sh)f.sh[d]=(f.sh[d]||0)+sh[d];return f}
+function tidy(){G.fl.forEach(f=>{for(const d in f.sh)if(f.sh[d]<=0)delete f.sh[d]});G.fl=G.fl.filter(f=>Object.keys(f.sh).length);if(!G.fl.some(f=>f.id==G.fsel))G.fsel=null}
+function q(p,t,d){const P=G.P[p.o];p.q.push(t=='fac'?{t,l:'Factory',rem:[8,0,0,0]}:t=='mine'?{t,l:'Mine',rem:[5,0,0,0]}:t=='scan'?{t,lv:d,l:'Scanner: '+SCN[d].n,rem:[...SCN[d].c]}:{t,d,l:P.ds[d].n,rem:[...ds(P,P.ds[d]).cost]})}
+function newGame(ri){
+ const mk=(r,ai)=>({r:RACES[r],ai,temp:rr(30,70),grav:rr(30,70),t:{w:0,p:0,a:0,e:0,s:0},pts:0,pct:15,fld:'w',ds:[{n:'Scout',h:0,s:['eng','scan']},{n:'Colony ship',h:3,s:['eng','col','col']},{n:'Frigate',h:1,s:['eng','beam','beam','arm']},{n:'Cruiser',h:2,s:['eng','eng','beam','beam','beam','arm']}]});
+ G={turn:1,pl:[],fl:[],log:[],ev:[],reps:[],met:{},ly:{scan:1,fleets:1,routes:1,labels:1,hab:1},z:1,cx:null,cy:null,sw:{},sf:{},rp:false,tab:'planet',sel:null,fsel:null,arm:false,nid:1,over:false,dr:{h:1,s:['eng','beam','arm','none']},P:[mk(ri,0),mk(rr(0,3),1),mk(rr(0,3),1)]};
+ while(G.pl.length<36){const x=rr(40,960),y=rr(40,600);if(G.pl.every(p=>Math.hypot(p.x-x,p.y-y)>78))G.pl.push({id:G.pl.length,n:NAMES[G.pl.length],x,y,temp:rr(0,100),grav:rr(0,100),c:[rr(15,100),rr(15,100),rr(15,100)],s:[0,0,0],o:-1,pop:0,fac:0,mn:0,sc:1,q:[],k:null})}
+ const hs=[G.pl[rr(0,36)]];
+ for(let i=1;i<3;i++)hs.push(G.pl.reduce((b,p)=>Math.min(...hs.map(h=>dist(h,p)))>Math.min(...hs.map(h=>dist(h,b)))?p:b));
+ hs.forEach((p,i)=>{const P=G.P[i];Object.assign(p,{o:i,pop:250,fac:10,mn:10,temp:P.temp,grav:P.grav,s:[60,60,60]});p.c=p.c.map(v=>Math.max(v,60));const f=addFleet(i,p.id,{0:1,1:1});if(i==0){G.sel=p.id;G.fsel=f.id}});
+ log('Goal: hold 18 of 36 worlds, or eliminate both rivals.');scan();G.ev=[];$('#ov').style.display='none';render()}
+function det(x,y){let d=0;const t=(r,dd,fr)=>{if(dd<=r)d=Math.max(d,dd<=r*fr?2:1)};
+ G.pl.forEach(p=>{if(p.o==0){t(psr(p),Math.hypot(p.x-x,p.y-y),SF[p.sc||1])}});
+ G.fl.forEach(f=>{if(f.o==0)t(fs(f).scan||55,Math.hypot(f.x-x,f.y-y),Math.min(1,.4+.1*G.P[0].t.s))});return d}
+function habDet(p){const P=G.P[0];return p.o==0||G.fl.some(f=>f.o==0&&(f.at==p.id||(P.t.s>=3&&fs(f).scan&&dist(f,p)<=fs(f).scan/2)))||G.pl.some(q=>q.o==0&&(q.sc||1)>=3&&dist(q,p)<=psr(q))}
+function scan(){G.pl.forEach(p=>{const d=det(p.x,p.y);if(!d)return;
+  if(p.o>0&&!G.sw[p.id]){G.sw[p.id]=1;G.met[p.o]=1;evt('detect','First contact: '+NAMEP[p.o]+' world '+p.n+' detected.',p.id)}
+  p.k={o:p.o,pop:d==2?Math.round(p.pop):null,t:G.turn,h:(p.k&&p.k.h)||habDet(p)}});
+ G.fl.forEach(f=>{if(f.o>0&&!G.sf[f.id]&&det(f.x,f.y)){G.sf[f.id]=1;G.met[f.o]=1;const n=G.pl.reduce((b,p)=>dist(p,f)<dist(b,f)?p:b);evt('detect',NAMEP[f.o]+' fleet ('+fs(f).n+' ships) detected near '+n.n+'.',n.id)}})}
+function colonize(f){if(!f)return;const p=G.pl[f.at],P=G.P[f.o];if(p.o>=0)return log('That world is already owned.');if(!hab(f.o,p))return log('This world is uninhabitable for your race.');
+ let col=0;for(const d in f.sh){const t=ds(P,P.ds[d]);if(t.col&&f.sh[d]>0){col+=t.col*f.sh[d];f.sh[d]=0}}
+ if(!col)return log('No colonists in this fleet.');Object.assign(p,{o:f.o,pop:col,fac:0,mn:0,q:[],sc:1});tidy();log(NAMEP[f.o]+' colonized '+p.n+'.')}
+function invade(f){if(!f)return;const p=G.pl[f.at],P=G.P[f.o];if(p.o<0||p.o==f.o)return log('Nothing to invade here.');
+ if(G.fl.some(g=>g.at==p.id&&g.o==p.o&&fs(g).atk>0))return log('Enemy ships still defend this world.');
+ let col=0;for(const d in f.sh){const t=ds(P,P.ds[d]);if(t.col&&f.sh[d]>0){col+=t.col*f.sh[d];f.sh[d]=0}}
+ if(!col)return log('No colonists in this fleet.');
+ if(col*1.2>p.pop){log(NAMEP[f.o]+' captured '+p.n+'.');Object.assign(p,{o:f.o,pop:Math.max(10,col-p.pop),fac:Math.floor(p.fac/2),mn:Math.floor(p.mn/2),q:[],sc:1})}
+ else{p.pop-=col/2;log('Invasion of '+p.n+' failed.')}tidy()}
+const comp=s=>{const m={};s.before.forEach(({sh})=>{for(const d in sh)if(sh[d]>0){const n=G.P[s.o].ds[d].n;m[n]=(m[n]||0)+sh[d]}});return Object.entries(m).map(([n,c])=>c+'x '+n).concat(s.pl?['planetary defenses ('+s.fac0+' factories)']:[]).join(', ')||'no ships'};
+function battle(p){
+ const fl=G.fl.filter(f=>f.at==p.id&&f.dest==null),sides=[...new Set(fl.map(f=>f.o))].map(o=>({o,fl:fl.filter(f=>f.o==o)}));
+ if(p.o>=0&&!sides.find(s=>s.o==p.o))sides.push({o:p.o,fl:[]});
+ if(sides.length<2)return;
+ sides.forEach(s=>{const P=G.P[s.o];Object.assign(s,{b:0,mi:0,ra:0,sh:0,jm:0,n:0,hp:0,dealt:0});
+  s.fl.forEach(f=>{const t=fs(f);['b','mi','ra','sh','jm','n','hp'].forEach(k=>s[k]+=t[k])});
+  if(p.o==s.o){s.pl=1;s.b+=p.fac*.4*(1+.12*P.t.w);s.hp+=p.pop/8+p.fac*3}
+  s.hp0=s.hp;s.before=s.fl.map(f=>({f,sh:{...f.sh}}));s.pop0=p.pop;s.fac0=p.fac});
+ if(sides.every(s=>s.b+s.mi+s.ra==0))return;
+ for(let r=0;r<3;r++){const dm=sides.map(()=>0);
+  sides.forEach(s=>{const k=s.hp0>0?s.hp/s.hp0:0,en=sides.filter(e=>e!=s&&e.hp>0);en.forEach(e=>{const sa=e.n?e.sh/e.n:0,ja=e.n?e.jm/e.n:0,
+   d=(s.b*(1-Math.min(.6,.1*sa))+s.mi*(1-Math.min(.6,.12*ja))+s.ra)*k/en.length;s.dealt+=d;dm[sides.indexOf(e)]+=d})});
+  sides.forEach((s,i)=>s.hp=Math.max(0,s.hp-dm[i]))}
+ const lines=['Battle at '+p.n+':'];
+ sides.forEach(s=>{const k=s.hp0>0?s.hp/s.hp0:0,lost={};
+  s.before.forEach(({f,sh})=>{for(const d in sh){const nn=Math.floor(sh[d]*k+R()),nm=G.P[s.o].ds[d].n;f.sh[d]=nn;if(sh[d]>nn)lost[nm]=(lost[nm]||0)+sh[d]-nn}});
+  let pt='';if(s.pl){const pf=Math.round(s.fac0*(1-k)*.5),pp=Math.round(s.pop0*(1-k)*.3);p.fac-=pf;p.pop-=pp;pt=(pf||pp)?'; planet lost '+pf+' factories and '+pp+'k population':'; planet undamaged'}
+  s.k=k;lines.push(NAMEP[s.o]+': '+comp(s)+' (attack '+Math.round(s.b+s.mi+s.ra)+', armor '+Math.round(s.hp0)+'). Dealt '+Math.round(s.dealt)+' damage, took '+Math.round(s.hp0-s.hp)+'. Lost: '+(Object.entries(lost).map(([n,c])=>c+'x '+n).join(', ')||'no ships')+pt+'.')});
+ const live=sides.filter(s=>s.k>0);lines.push(live.length==1?NAMEP[live[0].o]+' holds the field.':live.length?'No clear winner; both sides survive.':'Both sides were destroyed.');
+ if(sides.some(s=>s.o==0)||det(p.x,p.y)>0)evt('combat',lines.join('\n'),p.id);tidy()}
+function aiPlay(o){const P=G.P[o];if(G.turn%10==1)P.fld='wpaes'[rr(0,5)];
+ G.pl.filter(p=>p.o==o).forEach(p=>{if(p.q.length<2){const r=R();
+  if(p.fac<slots(p)&&r<.45)q(p,'fac');else if(p.mn<slots(p)&&r<.7)q(p,'mine');
+  else if(G.turn>2&&r<.85&&G.fl.filter(f=>f.o==o&&fs(f).col>0).length<2)q(p,'ship',1);
+  else if(G.turn>6)q(p,'ship',R()<.5?2:3)}});
+ G.fl.filter(f=>f.o==o&&f.at!=null&&f.dest==null).forEach(f=>{const s=fs(f),from=G.pl[f.at];
+  if(s.col>0){if(from.o<0&&hab(o,from)>0)return colonize(f);if(from.o>=0&&from.o!=o)return invade(f);
+   const t=G.pl.filter(p=>p.o<0&&hab(o,p)>25&&!G.fl.some(g=>g.o==o&&g.dest==p.id)).sort((a,b)=>dist(from,a)-dist(from,b))[0];if(t)f.dest=t.id}
+  else if(s.atk>0){if(s.atk>=45&&G.turn>12){const t=G.pl.filter(p=>p.o==0).sort((a,b)=>dist(from,a)-dist(from,b))[0];if(t)f.dest=t.id}}
+  else f.dest=G.pl[rr(0,G.pl.length)].id})}
+function endTurn(){if(G.over)return;G.ev=[];
+ G.fl.filter(f=>f.o==0&&f.auto!=null&&f.dest==null&&f.at!=null).forEach(f=>{const c=G.pl[f.auto],t=G.pl.filter(p=>!(p.k&&p.k.h)&&p.o!=0&&!G.fl.some(g=>g.o==0&&g.dest==p.id)).sort((a,b)=>dist(a,c)-dist(b,c))[0];if(t)f.dest=t.id;else{f.auto=null;evt('move',fname(f)+' has finished auto-scouting.',f.at)}});
+ G.P.forEach((P,o)=>{if(P.ai)aiPlay(o)});
+ G.P.forEach((P,o)=>{let tot=0;G.pl.filter(p=>p.o==o).forEach(p=>{const h=hab(o,p);
+  if(h==0)p.pop*=.9;else{p.pop+=p.pop*P.r.rate*(1-p.pop/(h*10));if(p.pop>h*10)p.pop=h*10}
+  for(let k=0;k<3;k++)p.s[k]+=p.mn*p.c[k]/100;
+  const r=res(p),rs=Math.floor(r*P.pct/100);tot+=rs;let av=r-rs;
+  while(p.q.length){const it=p.q[0];let done=true;
+   for(let k=0;k<4;k++){const pay=Math.min(it.rem[k],k?p.s[k-1]:av);it.rem[k]-=pay;if(k)p.s[k-1]-=pay;else av-=pay;if(it.rem[k]>1e-9)done=false}
+   if(!done)break;p.q.shift();if(it.t=='fac')p.fac++;else if(it.t=='mine')p.mn++;else if(it.t=='scan')p.sc=it.lv;else{const nf=addFleet(o,p.id,{[it.d]:1});if(o==0)evt('built',it.l+' completed at '+p.n+' (in '+fname(nf)+').',p.id)}if(o==0&&it.t!='ship')log(p.n+' built: '+it.l)}
+  if(o==0){const a=r*(1-P.pct/100),it=p.q[0];
+   if(!p.q.length)evt('warn','Production queue empty at '+p.n+'.',p.id);
+   else if(p.q.length==1&&it.rem.every((v,k)=>v<=(k?p.s[k-1]:a)+1e-9))evt('warn','Last item at '+p.n+' ('+it.l+') completes next turn; queue will then be empty.',p.id)}});
+  P.pts+=tot;const c=rc(P.t[P.fld]);if(P.pts>=c){P.pts-=c;P.t[P.fld]++;if(o==0)evt('research',FLD[P.fld]+' research reached level '+P.t[P.fld]+'.')}});
+ G.fl.forEach(f=>{if(f.dest==null)return;const t=G.pl[f.dest],s=fs(f).spd,d=dist(f,t);
+  if(d<=s){f.x=t.x;f.y=t.y;f.at=t.id;f.dest=null;if(f.o==0)evt('move',fname(f)+' ('+desc(f)+') arrived at '+t.n+'.',t.id)}else{f.x+=(t.x-f.x)/d*s;f.y+=(t.y-f.y)/d*s;f.at=null}});
+ G.pl.forEach(battle);scan();
+ const cnt=[0,1,2].map(o=>G.pl.filter(p=>p.o==o).length),alive=o=>cnt[o]>0||G.fl.some(f=>f.o==o&&fs(f).col>0);
+ if(cnt[0]>=18||(!alive(1)&&!alive(2))){G.over=1;log('Victory! You rule the galaxy.')}else if(!alive(0)){G.over=1;log('Your empire has fallen.')}
+ G.turn++;G.rp=false;if(G.ev.length){G.reps.unshift({t:G.turn,ev:G.ev});G.reps.length=Math.min(G.reps.length,8);G.tab='rep'}render()}
+const fl=()=>G.fl.find(f=>f.id==G.fsel&&f.o==0);
+const where=f=>f.o?(f.at!=null?'At '+G.pl[f.at].n:'In deep space'):f.dest!=null?(f.at!=null?'At '+G.pl[f.at].n+', bound for ':'En route to ')+G.pl[f.dest].n:'At '+G.pl[f.at].n;
+const desc=f=>Object.entries(f.sh).filter(e=>e[1]>0).map(([d,n])=>n+'x '+G.P[f.o].ds[d].n).join(', ');
+function qsim(p){const P=G.P[p.o],a=res(p)*(1-P.pct/100),s=[...p.s],rem=p.q.map(it=>[...it.rem]),out=p.q.map(()=>({t:null,lim:[0,0,0,0]}));let i0=0;
+ for(let t=1;t<=80&&i0<rem.length;t++){for(let k=0;k<3;k++)s[k]+=p.mn*p.c[k]/100;let av=a;
+  while(i0<rem.length){const r=rem[i0];let done=true;
+   for(let k=0;k<4;k++){const pay=Math.min(r[k],k?s[k-1]:av);r[k]-=pay;if(k)s[k-1]-=pay;else av-=pay;if(r[k]>1e-9){done=false;out[i0].lim[k]++}}
+   if(!done)break;out[i0].t=t;i0++}}
+ return out}
+function pPlanet(){const p=G.pl[G.sel];if(!p)return'<p class=mu>Tap a world on the map.</p>';const h=hab(0,p),P=G.P[0],f=fl();
+ const kh=p.o==0||(p.k&&p.k.h);let s=`<h3>${p.n}</h3>`+(kh?`<p>Habitability for your race: <b style="color:var(${h?'--ok':'--bad'})">${h}%</b>. Mineral concentrations (iron/boron/germanium): ${cf(p.c,1,Math.round)}</p>`:'<p class=mu>Habitability and minerals unknown. Visit with a ship, or build a Deep-space scanner.</p>');
+ if(f){const d=Math.round(dist(f,p));s+=`<p class=mu>Selected fleet is ${d} ly away (${Math.ceil(d/fs(f).spd)} turns at its speed).</p>`}
+ const near=G.pl.filter(x=>x!=p).sort((a,b)=>dist(a,p)-dist(b,p)).slice(0,4);
+ s+=`<p class=mu>Nearest worlds: ${near.map(x=>x.n+' '+Math.round(dist(x,p))+' ly').join(', ')}</p>`;
+ const here=G.fl.filter(x=>x.at==p.id&&(x.o==0||det(x.x,x.y)>0));
+ if(here.length)s+='<p>Fleets here: '+here.map(x=>`<button data-a=fs data-v=${x.id}>${x.o?NAMEP[x.o]:fname(x)} (${fs(x).n} ships)</button>`).join('')+'</p>';
+ if(p.o!=0){const k=p.k;return s+(k?`<p>${k.o<0?'Unclaimed':'Held by '+NAMEP[k.o]+(k.pop!=null?', pop '+k.pop+'k':', pop unknown (need a closer or better scanner)')} <span class=mu>(seen turn ${k.t})</span></p>`:'<p class=mu>Not scanned yet. Send a scout.</p>')}
+ const m=slots(p),sc=SCN[p.sc||1];
+ s+=`<p>Population ${Math.round(p.pop)}k of ${cap(p)}k. Industry ${res(p)} per turn. Factories ${p.fac}/${m}. Mines ${p.mn}/${m}.</p><p>Stockpile: ${cf(p.s,1,Math.floor,'none')}</p>`;
+ s+=`<p>Scanner: <b>${sc.n}</b>, range ${Math.round(psr(p))} ly, full detail within ${Math.round(psr(p)*SF[p.sc||1])} ly.</p><h3>Production queue</h3><p class=mu>${KEY}. Industry comes from population and factories each turn; minerals come from this world's stockpile.</p>`;
+ const sim=qsim(p),NM=['industry','iron','boron','germanium'];s+=p.q.map((it,i)=>{const z=sim[i],w=z.lim.map((v,k)=>v?NM[k]:'').filter(Boolean),dead=[1,2,3].filter(k=>z.lim[k]&&p.mn*p.c[k-1]<.01);return`<div class=row><span>${it.t=='ship'?icon(G.P[0].ds[it.d],3)+' ':''}${it.l}: ${cf(it.rem)}<br>${z.t?`<span class=mu>Done in ${z.t} turn${z.t>1?'s':''}</span>`:'<span class=bd>Stalled at current rates</span>'}${w.length?` <span class=mu>(waiting on ${w.join(', ')})</span>`:''}${dead.length?` <span class=bd>Will run out of ${dead.map(k=>NM[k]).join(', ')}: no mining income</span>`:''}</span><span><button data-a=qu data-v=${i}>Up</button><button data-a=qd data-v=${i}>Down</button><button data-a=dq data-v=${i}>Remove</button></span></div>`}).join('')||'<p class=bd>Empty. Add something below.</p>';
+ s+='<p><button data-a=aq data-v=fac>+ Factory</button><button data-a=aq data-v=mine>+ Mine</button>'+P.ds.map((d,i)=>`<button data-a=aq data-v=ship data-i=${i}>${icon(d,2.5)} + ${d.n}</button>`).join('')+'</p><p class=mu>Change scanner:</p><p>';
+ for(let l=1;l<5;l++)if(l!=(p.sc||1)){const S=SCN[l];s+=ok(P,{s:S.req||0})?`<button data-a=aq data-v=scan data-i=${l}>${S.n} (${S.r} ly, cost ${cf(S.c)})</button>`:`<button disabled>${S.n}: needs Scanners ${S.req}</button>`}
+ return s+'</p>'}
+function pFleet(){const mine=G.fl.filter(f=>f.o==0);
+ let s=mine.map(f=>`<div><button data-a=fs data-v=${f.id} class="${f.id==G.fsel?'on':''}">${fname(f)}: ${where(f)}, ${desc(f)}${f.auto!=null?' [auto-scout]':''}</button></div>`).join('')||'<p class=mu>No fleets.</p>';
+ const f=G.fl.find(f=>f.id==G.fsel);if(!f)return s+'<p class=mu>Tap a fleet on the map to inspect it.</p>';
+ const own=f.o==0,t=fs(f),P=G.P[f.o],full=own||det(f.x,f.y)==2;
+ s+=own?`<p class=mu>Fleet name</p><input type=text id=fn value="${fname(f)}" maxlength=24><p>${where(f)}`:`<h3>${NAMEP[f.o]} fleet</h3><p>${where(f)}`;
+ if(own&&f.dest!=null){const d=Math.round(dist(f,G.pl[f.dest]));s+=`: ${d} ly, ${Math.ceil(d/t.spd)} turns`}s+='</p>';
+ if(!full)return s+`<p>${t.n} ships. Types unknown: bring a scanner closer.</p>`;
+ s+=Object.entries(f.sh).filter(e=>e[1]>0).map(([d,n])=>{const u=ds(P,P.ds[d]);return`<div class=row><span>${icon(P.ds[d],3)} ${n}x ${P.ds[d].n} <span class=mu>speed ${u.spd}, attack ${Math.round(u.atk)}, armor ${Math.round(u.hp)}</span></span>${own&&f.at!=null&&f.dest==null?`<button data-a=det data-v=${d}>Detach 1</button>`:''}</div>`}).join('');
+ s+=`<p>Attack <b>${Math.round(t.atk)}</b> (beam ${Math.round(t.b)}, missile ${Math.round(t.mi)}, rail ${Math.round(t.ra)}). Armor <b>${Math.round(t.hp)}</b>. Shields cut beams ${Math.round(Math.min(60,10*t.sh/t.n))}%, jammers cut missiles ${Math.round(Math.min(60,12*t.jm/t.n))}%. Combat power <b>${Math.round(t.atk*t.hp/100)}</b>.</p><p>Speed ${t.spd} ly per turn. Scanner range ${t.scan||55} ly, full detail within ${Math.round((t.scan||55)*Math.min(1,.4+.1*P.t.s))} ly. Colonists ${t.col}k.</p>`;
+ if(!own)return s;
+ s+=`<p><button data-a=arm class="${G.arm?'on':''}">${G.arm?'Tap a world (labels: ly/turns)':'Set destination'}</button>${t.atk==0&&!t.col?(f.auto!=null?'<button data-a=auto data-v=off class=on>Stop auto-scout</button>':'<button data-a=auto>Auto-scout from destination</button>'):''}`;
+ if(f.at!=null){const p=G.pl[f.at];if(p.o<0&&t.col)s+='<button data-a=col>Colonize</button>';if(p.o>0&&t.col)s+='<button data-a=inv>Invade</button>'}
+ return s+'</p>'}
+function pDesign(){const P=G.P[0],dr=G.dr,H=HULLS[dr.h];
+ let s='<p class=mu>Rename a class by editing its name.</p>'+P.ds.map((d,i)=>{const t=ds(P,d);return`<div class=row><span>${icon(d,4)} <input type=text class=dnm data-i=${i} value="${d.n}" maxlength=16 style="width:9em"> <span class=mu>speed ${t.spd}, mass ${t.mass}, atk ${Math.round(t.atk)}, armor ${Math.round(t.hp)}${t.scan?', scan '+t.scan+' ly':''}</span> ${cf(t.cost)}</span></div>`}).join('');
+ s+=`<h3>New design</h3><select id=dh>${HULLS.map((h,i)=>`<option value=${i} ${i==dr.h?'selected':''}>${h.n} (${h.s} slots)</option>`).join('')}</select><div>`;
+ for(let i=0;i<H.s;i++)s+=`<select class=sl data-i=${i}>${Object.entries(PARTS).map(([k,v])=>{const lk=!ok(P,v.req);return`<option value=${k} ${dr.s[i]==k?'selected':''} ${lk?'disabled':''}>${v.n}${lk?' (needs '+reqt(v.req)+')':''}</option>`}).join('')}</select>`;
+ const t=ds(P,{h:dr.h,s:dr.s.slice(0,H.s).filter(x=>x&&x!='none')});
+ return s+`</div><p>${icon({h:dr.h,s:dr.s.slice(0,H.s)},6)}</p><p class=mu>Beams are blunted by shields, missiles by jammers, railguns ignore both. Mass ${t.mass}, thrust ${Math.round(t.th)}, speed ${t.spd} ly per turn, attack ${Math.round(t.atk)}, armor ${Math.round(t.hp)}, colonists ${t.col}k, scanner ${t.scan?t.scan+' ly (full detail within '+Math.round(t.scan*Math.min(1,.4+.1*P.t.s))+' ly)':'none'}, cost ${cf(t.cost)}. ${KEY}.</p><input type=text id=dn placeholder="Design name" maxlength=16><button data-a=save>Save design</button>`}
+function pRes(){const P=G.P[0];return`<h3>Research</h3><p>Share of industry spent on research: <b id=pv>${P.pct}%</b></p><input type=range id=rng min=0 max=60 value=${P.pct} style="width:100%"><p class=mu>Points are shared between fields, so switching keeps progress. Higher levels unlock new parts and scanners.</p>`+Object.keys(FLD).map(k=>`<button data-a=fld data-v=${k} class="${P.fld==k?'on':''}">${FLD[k]} L${P.t[k]}${P.fld==k?' ('+Math.floor(P.pts)+'/'+rc(P.t[k])+')':''}</button>`).join('')}
+function pEmp(){const own=G.pl.filter(p=>p.o==0),mf=G.fl.filter(f=>f.o==0),sum=f=>own.reduce((a,p)=>a+f(p),0);
+ let s=`<h3>Empire</h3><p>${own.length} worlds, ${Math.round(sum(p=>p.pop))}k population, ${sum(res)} industry per turn. Minerals (iron/boron/germanium) ${cf([0,1,2].map(k=>sum(p=>p.s[k])),1,Math.floor,'none')}. ${mf.length} fleets, ${mf.reduce((a,f)=>a+fs(f).n,0)} ships.</p><p>${KEY}</p>`;
+ s+=own.map(p=>`<div class=row><button data-a=pl data-v=${p.id}>${p.n}</button><span class=mu>pop ${Math.round(p.pop)}k, industry ${res(p)}, F${p.fac} M${p.mn}, ${SCN[p.sc||1].n}</span><b class="${p.q.length?'mu':'bd'}">${p.q.length?p.q.length+' queued':'IDLE'}</b></div>`).join('');
+ s+=(G.met[1]||G.met[2]?'<h3>Rivals (as far as known)</h3>':'')+[1,2].filter(o=>G.met[o]).map(o=>`<p>${NAMEP[o]}: ${G.pl.filter(p=>p.k&&p.k.o==o).length} known worlds, ${G.fl.filter(f=>f.o==o&&det(f.x,f.y)>0).length} fleets in view</p>`).join('');
+ return s+'<h3>Technology</h3><p>'+Object.keys(FLD).map(k=>FLD[k]+' '+G.P[0].t[k]).join(', ')+'</p>'}
+const pLog=()=>'<div class=pre>'+(G.log.map(m=>`<p>${m}</p>`).join('')||'<p class=mu>Nothing yet.</p>')+'</div>';
+const EC={combat:'--bad',built:'--ok',warn:'--p1',research:'--p0',detect:'--p2',move:'--mu'},EO=['combat','detect','warn','built','research','move'];
+function pRep(){if(!G.reps.length)return'<p class=mu>No events yet. A report appears here after each turn.</p>';
+ return G.reps.map((r,i)=>`<h3>Turn ${r.t}${i?'':' report'}</h3>`+[...r.ev].sort((a,b)=>EO.indexOf(a.k)-EO.indexOf(b.k)).map(e=>`<div class=ev style='border-left:3px solid var(${EC[e.k]});padding-left:8px;margin:6px 0'>${e.t}${e.pid!=null?` <button data-a=goto data-v=${e.pid}>View world</button>`:''}</div>`).join('')).join('')}
+function render(){const own=G.pl.filter(p=>p.o==0);
+ $('#hud').textContent=`Turn ${G.turn}: ${own.length} worlds, ${own.reduce((a,p)=>a+res(p),0)} industry`;
+ $('#tabs').innerHTML=[['rep','Report'+(G.reps[0]?' ('+G.reps[0].ev.length+')':'')],['planet','Planet'],['fleet','Fleets'],['emp','Empire'],['design','Designs'],['res','Research'],['log','Log']].map(([k,l])=>`<button data-a=tab data-v=${k} class="${G.tab==k?'on':''}">${l}</button>`).join('');
+ $('#body').innerHTML={planet:pPlanet,fleet:pFleet,emp:pEmp,design:pDesign,res:pRes,log:pLog,rep:pRep}[G.tab]();$('#lyr').style.display=G.lyo?'block':'none';$('#lyr').innerHTML=[['scan','Scanner ranges'],['fleets','Fleets'],['routes','Routes'],['labels','Names'],['hab','Habitability rings']].map(([k,l])=>`<label style='display:block'><input type=checkbox data-a=ly data-v=${k} ${G.ly[k]?'checked':''}> ${l}</label>`).join('');draw();
+ const rp=$('#rp'),C={combat:'--bad',built:'--ok',warn:'--p1',research:'--p0',detect:'--p2',move:'--mu'},O=['combat','detect','warn','built','research','move'];
+ if(G.rp&&G.ev.length&&!G.over){rp.style.display='block';rp.innerHTML=`<div><h1>Turn ${G.turn} report</h1>`+[...G.ev].sort((a,b)=>O.indexOf(a.k)-O.indexOf(b.k)).map(e=>`<div class=ev style="border-left:3px solid var(${C[e.k]});padding-left:8px;margin:8px 0">${e.t}${e.pid!=null?` <button data-a=goto data-v=${e.pid}>View world</button>`:''}</div>`).join('')+'<button data-a=close class=on>Continue</button></div>'}else rp.style.display='none';
+ if(G.over){$('#ov').style.display='block';$('#ov').innerHTML=`<div><h1>${G.log[0].slice(G.log[0].indexOf(' ')+1)}</h1><button class=on onclick="intro()">New game</button></div>`}}
+function draw(){const c=$('#cv'),r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+ const L=G.ly,sc=Math.min(r.width/1000,r.height/640)*(G.z||1);G.sc=sc;G.ox=r.width/2-(G.cx==null?500:G.cx)*sc;G.oy=r.height/2-(G.cy==null?320:G.cy)*sc;
+ const X=v=>G.ox+v*sc,Y=v=>G.oy+v*sc,css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),sf=G.fl.find(f=>f.id==G.fsel),sp=G.pl[G.sel];
+ const ring=(px,py,rad,col,a,dash)=>{x.globalAlpha=a;x.strokeStyle=col;x.lineWidth=1.5;x.setLineDash(dash||[]);x.beginPath();x.arc(px,py,rad,0,7);x.stroke();x.setLineDash([]);x.globalAlpha=1};
+ if(L.scan){x.fillStyle=css('--p0');x.globalAlpha=.06;G.pl.filter(p=>p.o==0).forEach(p=>{x.beginPath();x.arc(X(p.x),Y(p.y),psr(p)*sc,0,7);x.fill()});x.globalAlpha=1}
+ if(L.scan&&sp&&sp.o==0)ring(X(sp.x),Y(sp.y),psr(sp)*sc,css('--p0'),.8,[6,4]);
+ if(L.scan&&sf&&sf.o==0)ring(X(sf.x),Y(sf.y),(fs(sf).scan||55)*sc,css('--p1'),.9,[3,3]);
+ x.font='11px sans-serif';x.lineWidth=1;
+ if(L.routes)G.fl.filter(f=>f.o==0&&f.dest!=null).forEach(f=>{const t=G.pl[f.dest],d=Math.round(dist(f,t)),e=Math.ceil(d/fs(f).spd);x.setLineDash([4,4]);x.strokeStyle=css('--p0');x.beginPath();x.moveTo(X(f.x),Y(f.y));x.lineTo(X(t.x),Y(t.y));x.stroke();x.setLineDash([]);x.fillStyle=css('--tx');x.fillText(d+' ly, '+e+'t',(X(f.x)+X(t.x))/2+4,(Y(f.y)+Y(t.y))/2-4)});
+ G.pl.forEach(p=>{const k=p.k,h=hab(0,p),px=X(p.x),py=Y(p.y);
+  if(L.hab&&k&&k.o<0&&k.h)ring(px,py,9,css(h?'--ok':'--bad'),1);
+  x.beginPath();x.arc(px,py,6,0,7);if(k&&k.o>=0){x.fillStyle=css(COL[k.o]);x.fill()}else{x.strokeStyle=css('--un');x.lineWidth=2;x.stroke();if(k){x.fillStyle=css('--un');x.globalAlpha=.4;x.fill();x.globalAlpha=1}}
+  if(p.id==G.sel)ring(px,py,14,css('--tx'),1);
+  x.fillStyle=css('--mu');if(L.labels&&(p.id==G.sel||p.o==0||(G.z||1)>2))x.fillText(p.n,px+10,py+4);
+  if(G.arm&&sf&&sf.o==0){const d=Math.round(dist(sf,p));x.fillStyle=css('--tx');x.fillText(d+'/'+Math.ceil(d/fs(sf).spd)+'t',px-12,py+20)}});
+ G.fl.forEach(f=>f._x=null);const cn={};
+ (L.fleets?G.fl.filter(f=>f.o==0||det(f.x,f.y)>0):[]).forEach(f=>{const key=f.o+'|'+Math.round(f.x)+'|'+Math.round(f.y),i=cn[key]=(cn[key]||0)+1;f._x=X(f.x)+(f.o?10:-10)+(i-1)*9*(f.o?1:-1);f._y=Y(f.y)-12;
+  if(f.id==G.fsel){ring(f._x,f._y,12,css('--tx'),1);x.strokeStyle=css(COL[f.o]);x.lineWidth=3;x.globalAlpha=.6;x.beginPath();x.arc(f._x,f._y,15,0,7);x.stroke();x.globalAlpha=1}
+  x.fillStyle=css(COL[f.o]);x.beginPath();x.moveTo(f._x,f._y-6);x.lineTo(f._x+5,f._y+4);x.lineTo(f._x-5,f._y+4);x.closePath();x.fill()});
+ x.strokeStyle=css('--mu');x.fillStyle=css('--mu');x.lineWidth=2;x.beginPath();x.moveTo(10,r.height-14);x.lineTo(10+100*sc,r.height-14);x.stroke();x.fillText('100 ly',12,r.height-20)}
+$('#cv').addEventListener('click',e=>{if(!G||G.over)return;if(G.nc){G.nc=0;return}const r=e.target.getBoundingClientRect(),cx=e.clientX-r.left,cy=e.clientY-r.top,wx=(cx-G.ox)/G.sc,wy=(cy-G.oy)/G.sc;
+ if(!G.arm&&G.pl.reduce((m,p)=>Math.min(m,Math.hypot(p.x-wx,p.y-wy)),1e9)*G.sc>10){const f=G.fl.filter(f=>f._x!=null).map(f=>[Math.hypot(f._x-cx,f._y-cy),f]).sort((a,b)=>a[0]-b[0])[0];if(f&&f[0]<14){G.fsel=f[1].id;G.tab='fleet';return render()}}
+ const b=G.pl.map(p=>[Math.hypot(p.x-wx,p.y-wy),p]).sort((a,b)=>a[0]-b[0])[0];if(b[0]>24/G.sc)return;const p=b[1];
+ if(G.arm){const f=fl();if(f){f.dest=p.id===f.at?null:p.id;f.auto=null}G.arm=false;G.tab='fleet'}else{G.sel=p.id;G.tab='planet'}render()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||!G)return;const a=b.dataset.a,v=b.dataset.v,P=G.P[0],p=G.pl[G.sel];
+ if(a=='tab'){G.tab=v;G.arm=false}
+ else if(a=='aq'){const n=t=>p.q.filter(i=>i.t==t).length;if((v=='fac'&&p.fac+n('fac')>=slots(p))||(v=='mine'&&p.mn+n('mine')>=slots(p)))log('Not enough population to run more.');else q(p,v,+b.dataset.i)}
+ else if(a=='dq')p.q.splice(+v,1);
+ else if(a=='qu'&&+v>0){const i=+v;[p.q[i-1],p.q[i]]=[p.q[i],p.q[i-1]]}
+ else if(a=='qd'&&+v<p.q.length-1){const i=+v;[p.q[i+1],p.q[i]]=[p.q[i],p.q[i+1]]}
+ else if(a=='fs'){G.fsel=+v;G.arm=false;G.tab='fleet'}
+ else if(a=='pl'){G.sel=+v;G.tab='planet'}
+ else if(a=='goto'){G.sel=+v;G.tab='planet';G.rp=false}
+ else if(a=='close')G.rp=false;
+ else if(a=='arm')G.arm=!G.arm;
+ else if(a=='zi')G.z=Math.min(8,(G.z||1)*1.4);
+ else if(a=='zo'){G.z=Math.max(1,(G.z||1)/1.4);if(G.z==1)G.cx=G.cy=null}
+ else if(a=='zf'){G.z=1;G.cx=G.cy=null}
+ else if(a=='zc'){const t=G.tab=='fleet'&&G.fl.find(f=>f.id==G.fsel)||G.pl[G.sel];if(t){G.cx=t.x;G.cy=t.y;G.z=Math.max(G.z||1,2.5)}}
+ else if(a=='lyo')G.lyo=!G.lyo;
+ else if(a=='ly')G.ly[v]=!G.ly[v];
+ else if(a=='auto'){const f=fl();if(f)f.auto=v=='off'?null:(f.dest!=null?f.dest:f.at)}
+ else if(a=='col')colonize(fl());
+ else if(a=='inv')invade(fl());
+ else if(a=='det'){const f=fl();if(f&&f.sh[v]>0){f.sh[v]--;const g={id:G.nid++,o:0,at:f.at,x:f.x,y:f.y,dest:null,sh:{[v]:1}};G.fl.push(g);G.fsel=g.id;tidy()}}
+ else if(a=='fld')P.fld=v;
+ else if(a=='save'){const s=G.dr.s.slice(0,HULLS[G.dr.h].s).filter(x=>x&&x!='none');if(!s.length)return;P.ds.push({n:esc($('#dn').value)||'Design '+(P.ds.length+1),h:G.dr.h,s})}
+ render()});
+document.addEventListener('input',e=>{if(e.target.id=='rng'){G.P[0].pct=+e.target.value;$('#pv').textContent=e.target.value+'%'}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id=='dh'){G.dr.h=+t.value;G.dr.s=[]}else if(t.classList.contains('sl'))G.dr.s[+t.dataset.i]=t.value;else if(t.classList.contains('dnm')){const d=G.P[0].ds[+t.dataset.i];d.n=esc(t.value.trim())||d.n}else if(t.id=='fn'){const f=fl();if(f)f.name=esc(t.value.trim())||undefined}else return;render()});
+$('#end').onclick=endTurn;addEventListener('resize',()=>G&&draw());
+{const cv=$('#cv'),pts={};let dr=null;
+cv.addEventListener('pointerdown',e=>{if(!G)return;pts[e.pointerId]=[e.clientX,e.clientY];dr={x:e.clientX,y:e.clientY,cx:G.cx==null?500:G.cx,cy:G.cy==null?320:G.cy,m:0};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!dr||!G||!pts[e.pointerId])return;pts[e.pointerId]=[e.clientX,e.clientY];const k=Object.keys(pts);
+ if(k.length==2){const d=Math.hypot(pts[k[0]][0]-pts[k[1]][0],pts[k[0]][1]-pts[k[1]][1]);if(!dr.d0){dr.d0=d;dr.z0=G.z||1}dr.m=1;G.z=Math.max(1,Math.min(8,dr.z0*d/dr.d0));draw()}
+ else if(dr.m||Math.hypot(e.clientX-dr.x,e.clientY-dr.y)>6){dr.m=1;G.cx=dr.cx-(e.clientX-dr.x)/G.sc;G.cy=dr.cy-(e.clientY-dr.y)/G.sc;draw()}});
+const up=e=>{delete pts[e.pointerId];if(dr&&dr.m){G.nc=1;setTimeout(()=>G.nc=0,60)}if(!Object.keys(pts).length)dr=null};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{if(!G)return;e.preventDefault();G.z=Math.max(1,Math.min(8,(G.z||1)*(e.deltaY<0?1.2:1/1.2)));draw()},{passive:false})}
+function intro(){$('#rp').style.display='none';$('#ov').style.display='block';$('#ov').innerHTML='<div><h1>Stellar Conflict Test</h1><p>Settle worlds that suit your race, mine minerals, design ships and outgrow two rival empires. Hold 18 of 36 worlds to win.</p><p class=mu>Pick your race:</p>'+RACES.map((r,i)=>`<button class=r onclick="newGame(${i})"><b>${r.n}</b><br><span class=mu>${r.note}</span></button>`).join('')+'</div>'}
+intro();
+</script></body></html>
