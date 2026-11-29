@@ -76,5 +76,13 @@ const FLD = { w: 'Weapons', p: 'Propulsion', a: 'Armor', e: 'Economy', s: 'Scann
 const NAMES = (
   'Aldera Brix Cygnar Dorne Eston Fenn Garrow Hale Ixion Jarl Kestra Lyra Morrow Nexa Orin Pell ' +
   'Quill Rhea Sable Tarn Ulva Vesk Wren Xanth Yarrow Zeta Altair Boreas Calix Dray Elan Fornax ' +
-  'Gale Heron Isen Kiln'
+  'Gale Heron Isen Kiln Arcus Belen Corvo Dusk Ember Faro Glint Hydra Indra Juno Karst Lumen Mira ' +
+  'Nadir Onyx Pavo Quorin Rook Selk Thule Umber Vela Wyth Xeno Ysolde Zephyr Auriga Brisa Cinder ' +
+  'Delta Ester Frost Gryph Halcyon Iota Jade'
 ).split(' ');
+
+// Galaxy size in ly, number of stars (one name each), and worlds needed to win (half).
+const GW = 1600;
+const GH = 1060;
+const NPL = NAMES.length;
+const WIN = Math.ceil(NPL / 2);

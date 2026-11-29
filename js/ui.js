@@ -521,7 +521,7 @@ function intro() {
   $('#ov').style.display = 'block';
   $('#ov').innerHTML =
     '<div><h1>Stellar Conflict Test</h1><p>Settle worlds that suit your race, mine minerals, design ships and outgrow ' +
-    'two rival empires. Hold 18 of 36 worlds to win.</p><p class=mu>Pick your race:</p>' +
+    `two rival empires. Hold ${WIN} of ${NPL} worlds to win.</p><p class=mu>Pick your race:</p>` +
     RACES.map(
       (r, i) => `<button class=r onclick="newGame(${i})"><b>${r.n}</b><br><span class=mu>${r.note}</span></button>`
     ).join('') +

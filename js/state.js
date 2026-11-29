@@ -148,6 +148,32 @@ function q(p, t, d) {
 
 // ---------- New game ----------
 
+// Galaxy shape, rolled once per game in newGame: number of arms (2 reads best with 72 stars),
+// how far they wind, and a random rotation so each game's galaxy faces a different way.
+let GAL = { arms: 2, turns: 1.1, rot: 0 };
+
+// A random point in a spiral galaxy centred on the map, viewed at a slight tilt (squashed
+// vertically). About 1 in 6 stars go in the central bulge; the rest go along the arms,
+// scattered more near the core and less toward the tips.
+function spiralPoint() {
+  const rMax = GW / 2 - 40; // arm tips reach near the left and right edges
+  const tilt = (GH / 2 - 30) / rMax; // vertical squash so the galaxy fills the map height
+  const noise = () => R() + R() + R() - 1.5; // roughly bell-shaped, in -1.5..1.5
+  let r, a;
+  if (R() < 0.16) {
+    r = rMax * 0.17 * Math.sqrt(R());
+    a = R() * 2 * Math.PI;
+  } else {
+    const t = Math.pow(R(), 0.85); // 0 = core end of the arm, 1 = tip
+    const arm = rr(0, GAL.arms);
+    r = rMax * (0.14 + 0.86 * t) + noise() * rMax * 0.04;
+    a = (arm / GAL.arms) * 2 * Math.PI + t * GAL.turns * 2 * Math.PI + noise() * (0.24 - 0.12 * t);
+  }
+  a += GAL.rot;
+  const clamp = (v, max) => Math.max(20, Math.min(max - 20, Math.round(v)));
+  return [clamp(GW / 2 + r * Math.cos(a), GW), clamp(GH / 2 + r * Math.sin(a) * tilt, GH)];
+}
+
 function newGame(ri) {
   const mk = (r, ai) => ({
     r: RACES[r],
@@ -191,11 +217,19 @@ function newGame(ri) {
     P: [mk(ri, 0), mk(rr(0, 3), 1), mk(rr(0, 3), 1)],
   };
 
-  // Scatter 36 planets, at least 78 ly apart.
-  while (G.pl.length < 36) {
-    const x = rr(40, 960);
-    const y = rr(40, 600);
-    if (G.pl.every(p => Math.hypot(p.x - x, p.y - y) > 78)) {
+  GAL = { arms: 2, turns: 0.6 + R() * 0.25, rot: R() * 2 * Math.PI };
+
+  // Place NPL stars in a spiral galaxy, keeping them a minimum distance apart.
+  // If placement gets stuck, the minimum distance is relaxed a little.
+  let minGap = 42;
+  let tries = 0;
+  while (G.pl.length < NPL) {
+    const [x, y] = spiralPoint();
+    if (++tries > 4000) {
+      minGap *= 0.9;
+      tries = 0;
+    }
+    if (G.pl.every(p => Math.hypot(p.x - x, p.y - y) > minGap)) {
       G.pl.push({
         id: G.pl.length,
         n: NAMES[G.pl.length],
@@ -216,8 +250,10 @@ function newGame(ri) {
     }
   }
 
-  // Homeworlds: one at random, then each next one as far as possible from the others.
-  const hs = [G.pl[rr(0, 36)]];
+  // Homeworlds: yours on a random outer star (not in the crowded core), then each next one as
+  // far as possible from the others.
+  const outer = G.pl.filter(p => Math.hypot((p.x - GW / 2) / GW, (p.y - GH / 2) / GH) > 0.3);
+  const hs = [outer[rr(0, outer.length)]];
   for (let i = 1; i < 3; i++) {
     hs.push(
       G.pl.reduce((b, p) =>
@@ -236,7 +272,7 @@ function newGame(ri) {
     }
   });
 
-  log('Goal: hold 18 of 36 worlds, or eliminate both rivals.');
+  log(`Goal: hold ${WIN} of ${NPL} worlds, or eliminate both rivals.`);
   scan();
   G.ev = [];
   $('#ov').style.display = 'none';

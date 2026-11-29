@@ -111,10 +111,10 @@ function endTurn() {
   G.pl.forEach(battle);
   scan();
 
-  // Victory: 18 worlds, or no rival has worlds or colony ships left.
+  // Victory: WIN worlds (half the galaxy), or no rival has worlds or colony ships left.
   const cnt = [0, 1, 2].map(o => G.pl.filter(p => p.o == o).length);
   const alive = o => cnt[o] > 0 || G.fl.some(f => f.o == o && fs(f).col > 0);
-  if (cnt[0] >= 18 || (!alive(1) && !alive(2))) {
+  if (cnt[0] >= WIN || (!alive(1) && !alive(2))) {
     G.over = 1;
     log('Victory! You rule the galaxy.');
   } else if (!alive(0)) {

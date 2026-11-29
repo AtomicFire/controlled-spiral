@@ -1,5 +1,5 @@
 // Galaxy map: drawing, tapping, panning and zooming.
-// The galaxy is 1000 x 640 ly. G.sc is pixels per ly; G.ox/G.oy is the screen offset.
+// The galaxy is GW x GH ly (see data.js). G.sc is pixels per ly; G.ox/G.oy is the screen offset.
 
 function draw() {
   const c = $('#cv');
@@ -11,10 +11,10 @@ function draw() {
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const L = G.ly;
-  const sc = Math.min(r.width / 1000, r.height / 640) * (G.z || 1);
+  const sc = Math.min(r.width / GW, r.height / GH) * (G.z || 1);
   G.sc = sc;
-  G.ox = r.width / 2 - (G.cx == null ? 500 : G.cx) * sc;
-  G.oy = r.height / 2 - (G.cy == null ? 320 : G.cy) * sc;
+  G.ox = r.width / 2 - (G.cx == null ? GW / 2 : G.cx) * sc;
+  G.oy = r.height / 2 - (G.cy == null ? GH / 2 : G.cy) * sc;
 
   const X = v => G.ox + v * sc; // galaxy -> screen
   const Y = v => G.oy + v * sc;
@@ -80,10 +80,10 @@ function draw() {
     const px = X(p.x);
     const py = Y(p.y);
 
-    if (L.hab && k && k.o < 0 && k.h) ring(px, py, 9, css(h ? '--ok' : '--bad'), 1);
+    if (L.hab && k && k.o < 0 && k.h) ring(px, py, 6, css(h ? '--ok' : '--bad'), 1);
 
     x.beginPath();
-    x.arc(px, py, 6, 0, 7);
+    x.arc(px, py, 3.5, 0, 7);
     if (k && k.o >= 0) {
       x.fillStyle = css(COL[k.o]);
       x.fill();
@@ -99,16 +99,16 @@ function draw() {
       }
     }
 
-    if (p.id == G.sel) ring(px, py, 14, css('--tx'), 1);
+    if (p.id == G.sel) ring(px, py, 9, css('--tx'), 1);
 
     x.fillStyle = css('--mu');
-    if (L.labels && (p.id == G.sel || p.o == 0 || (G.z || 1) > 2)) x.fillText(p.n, px + 10, py + 4);
+    if (L.labels && (p.id == G.sel || p.o == 0 || (G.z || 1) > 2)) x.fillText(p.n, px + 7, py + 3);
 
     // While picking a destination, label every world with distance/turns.
     if (G.arm && sf && sf.o == 0) {
       const d = Math.round(dist(sf, p));
       x.fillStyle = css('--tx');
-      x.fillText(d + '/' + Math.ceil(d / fs(sf).spd) + 't', px - 12, py + 20);
+      x.fillText(d + '/' + Math.ceil(d / fs(sf).spd) + 't', px - 12, py + 16);
     }
   });
 
@@ -120,25 +120,25 @@ function draw() {
   visible.forEach(f => {
     const key = f.o + '|' + Math.round(f.x) + '|' + Math.round(f.y);
     const i = (cn[key] = (cn[key] || 0) + 1);
-    f._x = X(f.x) + (f.o ? 10 : -10) + (i - 1) * 9 * (f.o ? 1 : -1);
-    f._y = Y(f.y) - 12;
+    f._x = X(f.x) + (f.o ? 8 : -8) + (i - 1) * 8 * (f.o ? 1 : -1);
+    f._y = Y(f.y) - 10;
 
     if (f.id == G.fsel) {
-      ring(f._x, f._y, 12, css('--tx'), 1);
+      ring(f._x, f._y, 9, css('--tx'), 1);
       x.strokeStyle = css(COL[f.o]);
       x.lineWidth = 3;
       x.globalAlpha = 0.6;
       x.beginPath();
-      x.arc(f._x, f._y, 15, 0, 7);
+      x.arc(f._x, f._y, 12, 0, 7);
       x.stroke();
       x.globalAlpha = 1;
     }
 
     x.fillStyle = css(COL[f.o]);
     x.beginPath();
-    x.moveTo(f._x, f._y - 6);
-    x.lineTo(f._x + 5, f._y + 4);
-    x.lineTo(f._x - 5, f._y + 4);
+    x.moveTo(f._x, f._y - 5);
+    x.lineTo(f._x + 4, f._y + 3);
+    x.lineTo(f._x - 4, f._y + 3);
     x.closePath();
     x.fill();
   });
@@ -170,12 +170,12 @@ $('#cv').addEventListener('click', e => {
 
   // Not right on a planet? Try the nearest fleet triangle.
   const nearestPlanetPx = G.pl.reduce((m, p) => Math.min(m, Math.hypot(p.x - wx, p.y - wy)), 1e9) * G.sc;
-  if (!G.arm && nearestPlanetPx > 10) {
+  if (!G.arm && nearestPlanetPx > 7) {
     const f = G.fl
       .filter(f => f._x != null)
       .map(f => [Math.hypot(f._x - cx, f._y - cy), f])
       .sort((a, b) => a[0] - b[0])[0];
-    if (f && f[0] < 14) {
+    if (f && f[0] < 12) {
       G.fsel = f[1].id;
       G.tab = 'fleet';
       return render();
@@ -211,7 +211,7 @@ $('#cv').addEventListener('click', e => {
   cv.addEventListener('pointerdown', e => {
     if (!G) return;
     pts[e.pointerId] = [e.clientX, e.clientY];
-    dr = { x: e.clientX, y: e.clientY, cx: G.cx == null ? 500 : G.cx, cy: G.cy == null ? 320 : G.cy, m: 0 };
+    dr = { x: e.clientX, y: e.clientY, cx: G.cx == null ? GW / 2 : G.cx, cy: G.cy == null ? GH / 2 : G.cy, m: 0 };
     cv.setPointerCapture(e.pointerId);
   });
 
