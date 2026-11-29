@@ -34,6 +34,18 @@ function draw() {
     x.globalAlpha = 1;
   };
 
+  // A small "x" marking a point in space.
+  const cross = (px, py, col) => {
+    x.strokeStyle = col;
+    x.lineWidth = 1.5;
+    x.beginPath();
+    x.moveTo(px - 4, py - 4);
+    x.lineTo(px + 4, py + 4);
+    x.moveTo(px + 4, py - 4);
+    x.lineTo(px - 4, py + 4);
+    x.stroke();
+  };
+
   // Scanner coverage of your worlds, plus dashed rings for the selected world and fleet.
   if (L.scan) {
     x.fillStyle = css('--p0');
@@ -56,9 +68,9 @@ function draw() {
   // Routes of your moving fleets, labelled with distance and turns.
   if (L.routes) {
     G.fl
-      .filter(f => f.o == 0 && f.dest != null)
+      .filter(f => f.o == 0 && moving(f))
       .forEach(f => {
-        const t = G.pl[f.dest];
+        const t = target(f);
         const d = Math.round(dist(f, t));
         const e = Math.ceil(d / fs(f).spd);
         x.setLineDash([4, 4]);
@@ -68,9 +80,18 @@ function draw() {
         x.lineTo(X(t.x), Y(t.y));
         x.stroke();
         x.setLineDash([]);
+        if (f.wp) cross(X(t.x), Y(t.y), css('--p0')); // deep-space destination marker
         x.fillStyle = css('--tx');
         x.fillText(d + ' ly, ' + e + 't', (X(f.x) + X(t.x)) / 2 + 4, (Y(f.y) + Y(t.y)) / 2 - 4);
       });
+  }
+
+  // While picking a destination with the mouse, show distance/turns to the point under the cursor.
+  if (G.arm && sf && sf.o == 0 && G.hover) {
+    const d = Math.round(dist(sf, G.hover));
+    cross(X(G.hover.x), Y(G.hover.y), css('--tx'));
+    x.fillStyle = css('--tx');
+    x.fillText(d + ' ly, ' + Math.ceil(d / fs(sf).spd) + 't', X(G.hover.x) + 8, Y(G.hover.y) - 8);
   }
 
   // Your homeworld (if you still hold it) and your most populous world get highlighted names.
@@ -148,7 +169,7 @@ function draw() {
   // Screen positions are saved in f._x/f._y so taps can find them.
   G.fl.forEach(f => (f._x = null));
   const cn = {};
-  const visible = L.fleets ? G.fl.filter(f => f.o == 0 || det(f.x, f.y) > 0) : [];
+  const visible = L.fleets ? G.fl.filter(f => f.o == 0 || detFleet(f) > 0) : [];
   visible.forEach(f => {
     const key = f.o + '|' + Math.round(f.x) + '|' + Math.round(f.y);
     const i = (cn[key] = (cn[key] || 0) + 1);
@@ -161,10 +182,15 @@ function draw() {
       f._y = Y(f.y) - 10;
     }
     let angle = 0; // 0 = pointing up
-    if (inSpace && f.o == 0 && f.dest != null) {
-      const t = G.pl[f.dest];
+    if (inSpace && f.o == 0 && moving(f)) {
+      const t = target(f);
       angle = Math.atan2(t.y - f.y, t.x - f.x) + Math.PI / 2;
     }
+
+    // Jamming fleets get a dotted "noise" ring; your cloaked fleets are drawn faded.
+    const st = fs(f);
+    if (st.noise > 0) ring(f._x, f._y, 8, css(COL[f.o]), 0.7, [1, 2]);
+    const faded = f.o == 0 && st.cloak > 0.2;
 
     if (f.id == G.fsel) {
       ring(f._x, f._y, 9, css('--tx'), 1);
@@ -180,6 +206,7 @@ function draw() {
     x.save();
     x.translate(f._x, f._y);
     x.rotate(angle);
+    if (faded) x.globalAlpha = 0.45;
     x.fillStyle = css(COL[f.o]);
     x.beginPath();
     x.moveTo(0, -5);
@@ -229,31 +256,74 @@ $('#cv').addEventListener('click', e => {
     }
   }
 
+  // Nearest planet; taps within a few pixels of one count as tapping it.
   const b = G.pl.map(p => [Math.hypot(p.x - wx, p.y - wy), p]).sort((a, b) => a[0] - b[0])[0];
-  if (b[0] > 24 / G.sc) return;
+  const onPlanet = b[0] <= (G.arm ? 14 : 24) / G.sc;
   const p = b[1];
 
   if (G.arm) {
+    // Picking a destination: a planet, or (tapping empty space) that point in deep space.
     // Tapping the fleet's own world cancels its move.
     const f = fl();
     if (f) {
-      f.dest = p.id === f.at ? null : p.id;
       f.auto = null;
+      if (onPlanet) {
+        f.dest = p.id === f.at ? null : p.id;
+        f.wp = null;
+      } else {
+        f.dest = null;
+        f.wp = { x: Math.max(0, Math.min(GW, Math.round(wx))), y: Math.max(0, Math.min(GH, Math.round(wy))) };
+      }
     }
     G.arm = false;
+    G.hover = null;
     G.tab = 'fleet';
   } else {
+    if (!onPlanet) return;
     G.sel = p.id;
     G.tab = 'planet';
   }
   render();
 });
 
+// Set zoom to z, keeping the galaxy point under screen position (sx, sy) where it is.
+// Zooming all the way out re-centres the map.
+function zoomAt(sx, sy, z) {
+  const r = $('#cv').getBoundingClientRect();
+  const px = sx - r.left;
+  const py = sy - r.top;
+  const wx = (px - G.ox) / G.sc; // galaxy point under the cursor before zooming
+  const wy = (py - G.oy) / G.sc;
+  G.z = Math.max(1, Math.min(8, z));
+  if (G.z == 1) {
+    G.cx = G.cy = null;
+  } else {
+    const sc = Math.min(r.width / GW, r.height / GH) * G.z;
+    G.cx = wx - (px - r.width / 2) / sc;
+    G.cy = wy - (py - r.height / 2) / sc;
+  }
+  draw();
+}
+
 // Drag to pan, pinch or mouse wheel to zoom.
 {
   const cv = $('#cv');
   const pts = {}; // active pointers
   let dr = null; // current drag
+
+  // While picking a destination, track the mouse so the map can show distance to the cursor.
+  cv.addEventListener('pointermove', e => {
+    if (!G || !G.arm || e.pointerType != 'mouse') return;
+    const r = cv.getBoundingClientRect();
+    G.hover = { x: (e.clientX - r.left - G.ox) / G.sc, y: (e.clientY - r.top - G.oy) / G.sc };
+    if (!dr) draw();
+  });
+  cv.addEventListener('pointerleave', () => {
+    if (G && G.hover) {
+      G.hover = null;
+      draw();
+    }
+  });
 
   cv.addEventListener('pointerdown', e => {
     if (!G) return;
@@ -274,8 +344,8 @@ $('#cv').addEventListener('click', e => {
         dr.z0 = G.z || 1;
       }
       dr.m = 1;
-      G.z = Math.max(1, Math.min(8, (dr.z0 * d) / dr.d0));
-      draw();
+      // Zoom around the midpoint between the two fingers.
+      zoomAt((pts[k[0]][0] + pts[k[1]][0]) / 2, (pts[k[0]][1] + pts[k[1]][1]) / 2, (dr.z0 * d) / dr.d0);
     } else if (dr.m || Math.hypot(e.clientX - dr.x, e.clientY - dr.y) > 6) {
       // Pan (only once the pointer has moved more than 6px, so taps still work).
       dr.m = 1;
@@ -302,8 +372,7 @@ $('#cv').addEventListener('click', e => {
     e => {
       if (!G) return;
       e.preventDefault();
-      G.z = Math.max(1, Math.min(8, (G.z || 1) * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
-      draw();
+      zoomAt(e.clientX, e.clientY, (G.z || 1) * (e.deltaY < 0 ? 1.2 : 1 / 1.2));
     },
     { passive: false }
   );

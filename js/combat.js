@@ -21,7 +21,7 @@ const comp = s => {
 
 // Fight any battle at planet p between idle fleets of different owners (and the owner's planet).
 function battle(p) {
-  const fl = G.fl.filter(f => f.at == p.id && f.dest == null);
+  const fl = G.fl.filter(f => f.at == p.id && !moving(f));
   const sides = [...new Set(fl.map(f => f.o))].map(o => ({ o, fl: fl.filter(f => f.o == o) }));
   if (p.o >= 0 && !sides.find(s => s.o == p.o)) sides.push({ o: p.o, fl: [] });
   if (sides.length < 2) return;

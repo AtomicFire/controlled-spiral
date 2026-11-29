@@ -80,7 +80,7 @@ function pPlanet() {
   s += `<p class=mu>Nearest worlds: ${near.map(x => x.n + ' ' + Math.round(dist(x, p)) + ' ly').join(', ')}</p>`;
 
   // Fleets here that you can see.
-  const here = G.fl.filter(x => x.at == p.id && (x.o == 0 || det(x.x, x.y) > 0));
+  const here = G.fl.filter(x => x.at == p.id && (x.o == 0 || detFleet(x) > 0));
   if (here.length) {
     s +=
       '<p>Fleets here: ' +
@@ -149,7 +149,31 @@ function pPlanet() {
       ? `<button data-a=aq data-v=scan data-i=${l}>${S.n} (${S.r} ly, cost ${cf(S.c)})</button>`
       : `<button disabled>${S.n}: needs Scanners ${S.req}</button>`;
   }
-  return s + '</p>';
+  return s + '</p>' + planEditor(p);
+}
+
+// The production plan for your world p: what its queue is topped up with automatically.
+function planEditor(p) {
+  const pl = p.plan;
+  let s = '<h3>Production plan</h3>';
+  if (!pl) {
+    return s + '<p class=mu>No plan: this queue is fully manual.</p><button data-a=mkplan>Create a production plan</button>';
+  }
+  const P = G.P[0];
+  const sel = (id, opts, val) =>
+    `<select id=${id}>` + opts.map(([v, l]) => `<option value=${v} ${v == val ? 'selected' : ''}>${l}</option>`).join('') + '</select>';
+  const scanOpts = [[0, 'none']].concat(
+    [2, 3, 4].map(l => [l, SCN[l].n + (ok(P, { s: SCN[l].req }) ? '' : ` (when Scanners ${SCN[l].req})`)])
+  );
+  const armed = P.ds.map((d, i) => [i, d]).filter(([, d]) => ds(P, d).atk > 0);
+  s +=
+    `<p class=mu>Keeps up to 2 items queued. Mines and factories come first, then the scanner, then guard ships, then more mines and factories. Items you add yourself still count.</p>` +
+    `<p><label><input type=checkbox id=plon ${pl.on ? 'checked' : ''}> Plan active</label> ` +
+    `<label><input type=checkbox id=plmf ${pl.mf ? 'checked' : ''}> Mines and factories (equal numbers)</label></p>` +
+    `<p>Scanner: ${sel('plsc', scanOpts, pl.scan)} ` +
+    `Guards: ${sel('plg', [0, 1, 2, 3, 4, 5, 6].map(n => [n, n]), pl.guards)} x ` +
+    `${sel('pld', armed.map(([i, d]) => [i, esc(d.n)]), pl.guardDesign)}</p>`;
+  return s;
 }
 
 // ---------- Fleets tab ----------
@@ -165,40 +189,53 @@ function colonyInfo(p) {
   return `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, unclaimed`;
 }
 
+// Fleets tab: the selected fleet (with its orders) at the top, then a list of your other fleets.
 function pFleet() {
-  const mine = G.fl.filter(f => f.o == 0);
-  let s =
-    mine
-      .map(
-        f =>
-          `<div><button data-a=fs data-v=${f.id} class="${f.id == G.fsel ? 'on' : ''}">` +
-          `${fname(f)}: ${where(f)}, ${desc(f)}${f.auto != null ? ' [auto-scout]' : ''}</button></div>`
-      )
-      .join('') || '<p class=mu>No fleets.</p>';
-
   const f = G.fl.find(f => f.id == G.fsel);
-  if (!f) return s + '<p class=mu>Tap a fleet on the map to inspect it.</p>';
+  const others = G.fl.filter(g => g.o == 0 && g != f);
+  const list = others.length
+    ? `<h3>${f ? 'Other fleets' : 'Your fleets'}</h3>` +
+      others
+        .map(
+          g =>
+            `<div><button data-a=fs data-v=${g.id}>` +
+            `${fname(g)}: ${where(g)}, ${desc(g)}${g.auto != null ? ' [auto-scout]' : ''}${g.ac ? ' [auto-colonize]' : ''}</button></div>`
+        )
+        .join('')
+    : f ? '' : '<p class=mu>No fleets.</p>';
+  if (!f) return '<p class=mu>Tap a fleet on the map, or pick one below.</p>' + list;
+  return fleetDetail(f) + list;
+}
+
+function fleetDetail(f) {
   const own = f.o == 0;
   const t = fs(f);
   const P = G.P[f.o];
-  const full = own || det(f.x, f.y) == 2;
+  const seen = detFleet(f);
+  const full = own || seen == 2;
 
-  s += own
-    ? `<p class=mu>Fleet name</p><input type=text id=fn value="${fname(f)}" maxlength=24><p>${where(f)}`
+  let s = own
+    ? `<p><input type=text id=fn value="${fname(f)}" maxlength=24 aria-label="Fleet name"> ${where(f)}`
     : `<h3>${NAMEP[f.o]} fleet</h3><p>${where(f)}`;
-  if (own && f.dest != null) {
-    const d = Math.round(dist(f, G.pl[f.dest]));
+  if (own && moving(f)) {
+    const d = Math.round(dist(f, target(f)));
     s += `: ${d} ly, ${Math.ceil(d / t.spd)} turns`;
   }
   s += '</p>';
-  if (!full) return s + `<p>${t.n} ships. Types unknown: bring a scanner closer.</p>`;
+  if (!full) {
+    const why = t.noise ? 'Its jammers scramble your scans: get closer to identify it.' : 'Bring a scanner closer to identify them.';
+    return s + `<p>${shipCountText(f)}. Ship types unknown. <span class=mu>${why}</span></p>`;
+  }
+
+  // Orders first, so they're always in view.
+  if (own) s += fleetOrders(f, t);
 
   // One row per ship design in the fleet.
   s += Object.entries(f.sh)
     .filter(e => e[1] > 0)
     .map(([d, n]) => {
       const u = ds(P, P.ds[d]);
-      const detach = own && f.at != null && f.dest == null ? `<button data-a=det data-v=${d}>Detach 1</button>` : '';
+      const detach = own && !moving(f) ? `<button data-a=det data-v=${d}>Detach 1</button>` : '';
       return (
         `<div class=row><span>${icon(P.ds[d], 3)} ${n}x ${P.ds[d].n} ` +
         `<span class=mu>speed ${u.spd}, attack ${Math.round(u.atk)}, armor ${Math.round(u.hp)}</span></span>${detach}</div>`
@@ -214,17 +251,25 @@ function pFleet() {
     `jammers cut missiles ${Math.round(Math.min(60, (12 * t.jm) / t.n))}%. ` +
     `Combat power <b>${Math.round((t.atk * t.hp) / 100)}</b>.</p>` +
     `<p>Speed ${t.spd} ly per turn. Scanner range ${scanR} ly, ` +
-    `full detail within ${Math.round(scanR * Math.min(1, 0.4 + 0.1 * P.t.s))} ly. Colonists ${t.col}k.</p>`;
-  if (!own) return s;
+    `full detail within ${Math.round(scanR * Math.min(1, 0.4 + 0.1 * P.t.s))} ly. Colonists ${t.col}k.</p>` +
+    `<p>Stealth <b>${Math.round(t.cloak * 100)}%</b> (enemy scanners see it from that much closer). ` +
+    `Jamming noise <b>${Math.round(t.noise * 100)}%</b>` +
+    `${t.noise ? ': hard to identify, but heard from afar even without scanners' : ''}.</p>`;
+  return s;
+}
+
+// Order buttons for your fleet f (t = its stats).
+function fleetOrders(f, t) {
+  let s = '';
 
   // Colony fleets: what you know about the destination.
   if (t.col && f.dest != null) {
     s += `<p>Destination ${G.pl[f.dest].n}: ${colonyInfo(G.pl[f.dest])}.</p>`;
   }
 
-  // Orders.
-  const armHint = t.col ? 'Tap a world (labels: habitability/turns)' : 'Tap a world (labels: ly/turns)';
+  const armHint = 'Tap a world or empty space' + (t.col ? ' (labels: habitability/turns)' : ' (labels: ly/turns)');
   s += `<p><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? armHint : 'Set destination'}</button>`;
+  if (moving(f)) s += '<button data-a=stop>Stop</button>';
   if (t.col) {
     s += f.ac
       ? '<button data-a=ac class=on>Auto-colonize on arrival: on</button>'
@@ -259,7 +304,7 @@ function pDesign() {
           `<div class=row><span>${icon(d, 4)} ` +
           `<input type=text class=dnm data-i=${i} value="${d.n}" maxlength=16 style="width:9em"> ` +
           `<span class=mu>speed ${t.spd}, mass ${t.mass}, atk ${Math.round(t.atk)}, armor ${Math.round(t.hp)}` +
-          `${t.scan ? ', scan ' + t.scan + ' ly' : ''}</span> ${cf(t.cost)}</span></div>`
+          `${t.scan ? ', scan ' + t.scan + ' ly' : ''}${t.cloak ? ', stealth ' + Math.round(t.cloak * 100) + '%' : ''}</span> ${cf(t.cost)}</span></div>`
         );
       })
       .join('');
@@ -344,7 +389,7 @@ function pEmp() {
     .map(
       o =>
         `<p>${NAMEP[o]}: ${G.pl.filter(p => p.k && p.k.o == o).length} known worlds, ` +
-        `${G.fl.filter(f => f.o == o && det(f.x, f.y) > 0).length} fleets in view</p>`
+        `${G.fl.filter(f => f.o == o && detFleet(f) > 0).length} fleets in view</p>`
     )
     .join('');
 
@@ -364,8 +409,8 @@ const pLog = () =>
   '<div class=pre>' + (G.log.map(m => `<p>${m}</p>`).join('') || '<p class=mu>Nothing yet.</p>') + '</div>';
 
 // Event colours, and the order events are listed in.
-const EC = { combat: '--bad', built: '--ok', warn: '--p1', research: '--p0', detect: '--p2', move: '--mu' };
-const EO = ['combat', 'detect', 'warn', 'built', 'research', 'move'];
+const EC = { combat: '--bad', built: '--ok', warn: '--p1', research: '--p0', detect: '--p2', scout: '--ok', move: '--mu' };
+const EO = ['combat', 'detect', 'warn', 'scout', 'built', 'research', 'move'];
 
 // A list of events, sorted by kind, each with a "View world" button if it has a planet.
 const evList = (ev, margin) =>
@@ -496,7 +541,21 @@ document.addEventListener('click', e => {
     G.tab = 'planet';
     G.rp = false;
   } else if (a == 'close') G.rp = false;
-  else if (a == 'arm') G.arm = !G.arm;
+  else if (a == 'arm') {
+    G.arm = !G.arm;
+    G.hover = null;
+  } else if (a == 'stop') {
+    // Cancel the move: the fleet stays where it is (at a world, or in deep space).
+    const f = fl();
+    if (f) {
+      f.dest = null;
+      f.wp = null;
+      f.auto = null;
+    }
+  } else if (a == 'mkplan') {
+    p.plan = defaultPlan();
+    applyPlan(p);
+  }
   else if (a == 'zi') G.z = Math.min(8, (G.z || 1) * 1.4);
   else if (a == 'zo') {
     G.z = Math.max(1, (G.z || 1) / 1.4);
@@ -516,7 +575,8 @@ document.addEventListener('click', e => {
   else if (a == 'ly') G.ly[v] = !G.ly[v];
   else if (a == 'auto') {
     const f = fl();
-    if (f) f.auto = v == 'off' ? null : f.dest != null ? f.dest : f.at;
+    // Auto-scout outward from the destination, or from here (or the nearest world, in deep space).
+    if (f) f.auto = v == 'off' ? null : f.dest != null ? f.dest : f.at != null ? f.at : nearestPlanet(f.wp || f).id;
   } else if (a == 'col') colonize(fl());
   else if (a == 'inv') invade(fl());
   else if (a == 'det') {
@@ -562,6 +622,17 @@ document.addEventListener('change', e => {
   } else if (t.id == 'fn') {
     const f = fl();
     if (f) f.name = esc(t.value.trim()) || undefined;
+  } else if (['plon', 'plmf', 'plsc', 'plg', 'pld'].includes(t.id)) {
+    // Production plan settings for the selected world; changes apply to the queue right away.
+    const p = G.pl[G.sel];
+    const pl = p && p.plan;
+    if (!pl) return;
+    if (t.id == 'plon') pl.on = t.checked;
+    else if (t.id == 'plmf') pl.mf = t.checked;
+    else if (t.id == 'plsc') pl.scan = +t.value;
+    else if (t.id == 'plg') pl.guards = +t.value;
+    else pl.guardDesign = +t.value;
+    applyPlan(p);
   } else return;
   render();
 });

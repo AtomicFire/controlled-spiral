@@ -6,7 +6,7 @@ function endTurn() {
 
   // Auto-scouts: send each idle one to the nearest world whose habitability you don't know yet.
   G.fl
-    .filter(f => f.o == 0 && f.auto != null && f.dest == null && f.at != null)
+    .filter(f => f.o == 0 && f.auto != null && !moving(f))
     .forEach(f => {
       const c = G.pl[f.auto];
       const t = G.pl
@@ -46,6 +46,9 @@ function endTurn() {
         tot += rs;
         let av = r - rs;
 
+        // Your worlds' production plans top up their queues (before and after building).
+        if (o == 0) applyPlan(p);
+
         // Pay into the queue in order; finish as many items as can be afforded.
         while (p.q.length) {
           const it = p.q[0];
@@ -71,6 +74,7 @@ function endTurn() {
 
         // Warn you about empty queues, or ones about to run dry.
         if (o == 0) {
+          applyPlan(p);
           const a = r * (1 - P.pct / 100);
           const it = p.q[0];
           if (!p.q.length) evt('warn', 'Production queue empty at ' + p.n + '.', p.id);
@@ -90,17 +94,25 @@ function endTurn() {
   });
 
   // Move fleets toward their destinations.
+  // A planet destination puts the fleet "at" that planet; a point in space leaves it in deep space.
   G.fl.forEach(f => {
-    if (f.dest == null) return;
-    const t = G.pl[f.dest];
+    const t = target(f);
+    if (!t) return;
     const s = fs(f).spd;
     const d = dist(f, t);
     if (d <= s) {
       f.x = t.x;
       f.y = t.y;
-      f.at = t.id;
-      f.dest = null;
-      if (f.o == 0) evt('move', fname(f) + ' (' + desc(f) + ') arrived at ' + t.n + '.', t.id);
+      if (f.dest != null) {
+        f.at = t.id;
+        f.dest = null;
+        if (f.o == 0) evt('move', fname(f) + ' (' + desc(f) + ') arrived at ' + t.n + '.', t.id);
+      } else {
+        f.at = null;
+        f.wp = null;
+        const n = nearestPlanet(f);
+        if (f.o == 0) evt('move', fname(f) + ' (' + desc(f) + ') reached its position in deep space near ' + n.n + '.', n.id);
+      }
     } else {
       f.x += ((t.x - f.x) / d) * s;
       f.y += ((t.y - f.y) / d) * s;
@@ -113,7 +125,7 @@ function endTurn() {
   // Auto-colonize: your colony fleets flagged to settle on arrival try it once they're parked
   // at a world (after any battle there). The flag is cleared either way.
   G.fl
-    .filter(f => f.o == 0 && f.ac && f.at != null && f.dest == null)
+    .filter(f => f.o == 0 && f.ac && f.at != null && !moving(f))
     .forEach(f => {
       f.ac = false;
       const p = G.pl[f.at];

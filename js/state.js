@@ -95,13 +95,18 @@ function ds(P, d) {
     col: c('col') * 25,
     scan: ns ? Math.round((100 + 25 * P.t.s) * (1 + 0.6 * (ns - 1))) : 0,
     ns,
+    // Stealth 0..CLOAK_MAX: the share of enemy scanner range this ship hides from.
+    cloak: Math.min(CLOAK_MAX, c('cloak') * (CLOAK_BASE + CLOAK_PER_TECH * P.t.c)),
   };
 }
 
 // Combined stats of fleet f. Speed is that of the slowest ship; scan is the best.
+// Stealth is averaged by mass, so one big uncloaked ship gives the whole fleet away.
+// Noise (from jammers) is how much closer enemies must be to identify the fleet.
 function fs(f) {
   const P = G.P[f.o];
-  const s = { spd: 1e9, b: 0, mi: 0, ra: 0, atk: 0, hp: 0, col: 0, sh: 0, jm: 0, scan: 0, n: 0 };
+  const s = { spd: 1e9, b: 0, mi: 0, ra: 0, atk: 0, hp: 0, col: 0, sh: 0, jm: 0, scan: 0, n: 0, mass: 0, cloak: 0 };
+  let cloakMass = 0;
   for (const d in f.sh) {
     const n = f.sh[d];
     if (n <= 0) continue;
@@ -110,14 +115,29 @@ function fs(f) {
     for (const k of ['b', 'mi', 'ra', 'atk', 'hp', 'col', 'sh', 'jm']) s[k] += t[k] * n;
     s.scan = Math.max(s.scan, t.scan);
     s.n += n;
+    s.mass += t.mass * n;
+    cloakMass += t.cloak * t.mass * n;
   }
+  s.cloak = s.mass ? cloakMass / s.mass : 0;
+  s.noise = s.n ? Math.min(NOISE_MAX, (NOISE_PER_JAMMER * s.jm) / s.n) : 0;
   return s;
 }
+
+// Where fleet f is heading: a planet (f.dest = planet id) or a point in space (f.wp = {x, y}).
+// Returns an object with x and y, or null if it has no orders to move.
+const target = f => (f.dest != null ? G.pl[f.dest] : f.wp || null);
+const moving = f => target(f) != null;
+
+// Nearest planet to a point, e.g. for "deep space near Vela".
+const nearestPlanet = pt => G.pl.reduce((b, p) => (dist(p, pt) < dist(b, pt) ? p : b));
+
+// Name of where fleet f is heading.
+const targetName = f => (f.dest != null ? G.pl[f.dest].n : 'deep space near ' + nearestPlanet(f.wp).n);
 
 // Add ships (sh = {designIndex: count}) to player o's idle fleet at planet `at`, creating one if needed.
 function addFleet(o, at, sh) {
   const p = G.pl[at];
-  let f = G.fl.find(f => f.o == o && f.at == at && f.dest == null);
+  let f = G.fl.find(f => f.o == o && f.at == at && !moving(f));
   if (!f) {
     f = { id: G.nid++, o, at, x: p.x, y: p.y, dest: null, sh: {} };
     G.fl.push(f);
@@ -180,10 +200,11 @@ function newGame(ri) {
     ai,
     temp: rr(30, 70),
     grav: rr(30, 70),
-    t: { w: 0, p: 0, a: 0, e: 0, s: 0 }, // tech levels
+    t: { w: 0, p: 0, a: 0, e: 0, s: 0, c: 0 }, // tech levels
     pts: 0, // research points banked
     pct: 15, // % of resources spent on research
     fld: 'w', // current research field
+    war: [2, 3], // design indexes the AI builds as warships
     ds: [
       { n: 'Scout', h: 0, s: ['eng', 'scan'] },
       { n: 'Colony ship', h: 3, s: ['eng', 'col', 'col'] },
@@ -300,6 +321,48 @@ function det(x, y) {
   return d;
 }
 
+// How well you can see enemy fleet f: 0 = not at all, 1 = presence only, 2 = full detail.
+// Cloaks shrink the range your scanners can see it from (better Scanners tech counters this).
+// Jammers make it harder to identify (you must be closer for full detail), but their noise
+// gives the fleet's presence away to any of your worlds or fleets nearby, scanners or not.
+function detFleet(f) {
+  if (f.o == 0) return 2;
+  const s = fs(f);
+  const cloak = Math.max(0, s.cloak - CLOAK_SCAN_COUNTER * G.P[0].t.s);
+  let d = 0;
+  const look = (r, dd, fr) => {
+    const range = r * (1 - cloak);
+    if (dd <= range) d = Math.max(d, dd <= range * fr * (1 - s.noise) ? 2 : 1);
+  };
+  G.pl.forEach(p => {
+    if (p.o == 0) look(psr(p), dist(p, f), SF[p.sc || 1]);
+  });
+  G.fl.forEach(g => {
+    if (g.o == 0) look(fs(g).scan || 55, dist(g, f), Math.min(1, 0.4 + 0.1 * G.P[0].t.s));
+  });
+  if (!d && s.jm > 0) {
+    const heard = NOISE_RANGE + NOISE_RANGE_PER_JAMMER * Math.sqrt(s.jm);
+    if (G.pl.some(p => p.o == 0 && dist(p, f) <= heard) || G.fl.some(g => g.o == 0 && dist(g, f) <= heard)) d = 1;
+  }
+  return d;
+}
+
+// How many ships you can tell enemy fleet f has, e.g. "3 ships" or "size unknown (jamming)".
+function shipCountText(f) {
+  const s = fs(f);
+  if (f.o == 0 || detFleet(f) == 2 || !s.noise) return s.n + ' ships';
+  return 'size unknown (jamming)';
+}
+
+// Habitability and minerals of planet p as report text, with colours.
+function surveyText(p) {
+  const h = hab(0, p);
+  return (
+    `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, ` +
+    `minerals (iron/boron/germanium) ${cf(p.c, 1, Math.round)}`
+  );
+}
+
 // Can you see planet p's habitability and minerals?
 function habDet(p) {
   const P = G.P[0];
@@ -324,20 +387,23 @@ function scan() {
       G.met[p.o] = 1;
       evt('detect', 'First contact: ' + NAMEP[p.o] + ' world ' + p.n + ' detected.', p.id);
     }
+    const knewHab = p.k && p.k.h;
     p.k = {
       o: p.o,
       pop: d == 2 ? Math.round(p.pop) : null,
       t: G.turn,
-      h: (p.k && p.k.h) || habDet(p),
+      h: knewHab || habDet(p),
     };
+    // First survey of a world that isn't yours: report what's there.
+    if (!knewHab && p.k.h && p.o != 0) evt('scout', p.n + ' surveyed: ' + surveyText(p) + '.', p.id);
   });
 
   G.fl.forEach(f => {
-    if (f.o > 0 && !G.sf[f.id] && det(f.x, f.y)) {
+    if (f.o > 0 && !G.sf[f.id] && detFleet(f)) {
       G.sf[f.id] = 1;
       G.met[f.o] = 1;
-      const n = G.pl.reduce((b, p) => (dist(p, f) < dist(b, f) ? p : b));
-      evt('detect', NAMEP[f.o] + ' fleet (' + fs(f).n + ' ships) detected near ' + n.n + '.', n.id);
+      const n = nearestPlanet(f);
+      evt('detect', NAMEP[f.o] + ' fleet (' + shipCountText(f) + ') detected near ' + n.n + '.', n.id);
     }
   });
 }
@@ -378,7 +444,8 @@ function colonize(f) {
   }
   const p = G.pl[f.at];
   const col = unloadColonists(f);
-  Object.assign(p, { o: f.o, pop: col, fac: 1, mn: 1, q: [], sc: 1 });
+  Object.assign(p, { o: f.o, pop: col, fac: 1, mn: 1, q: [], sc: 1, plan: f.o == 0 ? defaultPlan() : null });
+  if (f.o == 0) applyPlan(p);
   tidy();
   log(NAMEP[f.o] + ' colonized ' + p.n + '.');
   return '';
@@ -409,6 +476,7 @@ function invade(f) {
       mn: Math.floor(p.mn / 2),
       q: [],
       sc: 1,
+      plan: f.o == 0 ? defaultPlan() : null,
     });
   } else {
     p.pop -= col / 2;
@@ -423,12 +491,55 @@ function invade(f) {
 const fl = () => G.fl.find(f => f.id == G.fsel && f.o == 0);
 
 const where = f => {
-  if (f.o) return f.at != null ? 'At ' + G.pl[f.at].n : 'In deep space';
-  if (f.dest != null) {
-    return (f.at != null ? 'At ' + G.pl[f.at].n + ', bound for ' : 'En route to ') + G.pl[f.dest].n;
-  }
-  return 'At ' + G.pl[f.at].n;
+  const here = f.at != null ? 'At ' + G.pl[f.at].n : 'In deep space near ' + nearestPlanet(f).n;
+  if (f.o || !moving(f)) return here;
+  return (f.at != null ? here + ', bound for ' : 'En route to ') + targetName(f);
 };
+
+// ---------- Colony production plans ----------
+
+// Each of your worlds can have a plan that keeps its production queue topped up automatically.
+// New colonies get defaultPlan(); edit it on the Planet tab.
+//   on: plan active
+//   mf: keep building mines and factories, in equal numbers, up to what the population can run
+//   scan: scanner level to build (0 = none); waits until you have the tech
+//   guards: number of armed ships to keep stationed at the world, of design guardDesign
+const defaultPlan = () => ({ on: true, mf: true, scan: 2, guards: 2, guardDesign: 2 });
+
+// Queue the plan's next items at world p, keeping at most 2 items queued (manual items count).
+// Order: the first few mines/factories, then the scanner, then guards, then more mines/factories.
+function applyPlan(p) {
+  const pl = p.plan;
+  if (!pl || !pl.on || p.o != 0) return;
+  const P = G.P[0];
+  const queued = t => p.q.filter(i => i.t == t).length;
+  const nextMF = () => {
+    if (!pl.mf) return null;
+    const f = p.fac + queued('fac');
+    const m = p.mn + queued('mine');
+    const room = slots(p);
+    if (f >= room && m >= room) return null;
+    return (m < f && m < room) || f >= room ? 'mine' : 'fac';
+  };
+  const guardDesign = P.ds[pl.guardDesign] ? pl.guardDesign : 2;
+  const guardsHere = G.fl
+    .filter(f => f.o == 0 && f.at == p.id && !moving(f))
+    .reduce((a, f) => a + Object.entries(f.sh).filter(([d]) => ds(P, P.ds[d]).atk > 0).reduce((b, e) => b + e[1], 0), 0);
+  const guardsQueued = () => p.q.filter(i => i.t == 'ship' && ds(P, P.ds[i.d]).atk > 0).length;
+
+  let tries = 0;
+  while (p.q.length < 2 && tries++ < 4) {
+    const early = p.fac + p.mn + queued('fac') + queued('mine') < 4;
+    const mf = nextMF();
+    const wantScan = pl.scan > (p.sc || 1) && !queued('scan') && ok(P, { s: SCN[pl.scan].req || 0 });
+    const wantGuard = guardsHere + guardsQueued() < pl.guards;
+    if (mf && early) q(p, mf);
+    else if (wantScan) q(p, 'scan', pl.scan);
+    else if (wantGuard) q(p, 'ship', guardDesign);
+    else if (mf) q(p, mf);
+    else break;
+  }
+}
 
 // e.g. "2x Scout, 1x Frigate"
 const desc = f =>
