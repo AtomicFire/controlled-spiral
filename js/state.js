@@ -223,6 +223,7 @@ function newGame(ri) {
   // If placement gets stuck, the minimum distance is relaxed a little.
   let minGap = 42;
   let tries = 0;
+  const names = makeStarNames(NPL);
   while (G.pl.length < NPL) {
     const [x, y] = spiralPoint();
     if (++tries > 4000) {
@@ -232,7 +233,7 @@ function newGame(ri) {
     if (G.pl.every(p => Math.hypot(p.x - x, p.y - y) > minGap)) {
       G.pl.push({
         id: G.pl.length,
-        n: starName(G.pl.length),
+        n: names[G.pl.length],
         x,
         y,
         temp: rr(0, 100),
@@ -267,6 +268,7 @@ function newGame(ri) {
     p.c = p.c.map(v => Math.max(v, 60));
     const f = addFleet(i, p.id, { 0: 1, 1: 1 });
     if (i == 0) {
+      G.home = p.id; // your homeworld (its name is highlighted on the map)
       G.sel = p.id;
       G.fsel = f.id;
     }
@@ -356,16 +358,37 @@ function unloadColonists(f) {
   return col;
 }
 
-function colonize(f) {
-  if (!f) return;
+// Why fleet f can't colonize where it is, or '' if it can.
+function colonizeProblem(f) {
   const p = G.pl[f.at];
-  if (p.o >= 0) return log('That world is already owned.');
-  if (!hab(f.o, p)) return log('This world is uninhabitable for your race.');
+  if (p.o >= 0) return 'That world is already owned.';
+  if (!hab(f.o, p)) return 'This world is uninhabitable for your race.';
+  if (!fs(f).col) return 'No colonists in this fleet.';
+  return '';
+}
+
+// Colonize the world fleet f is at. New colonies start with 1 factory and 1 mine.
+// Returns '' on success, or the reason it failed.
+function colonize(f) {
+  if (!f) return 'No fleet.';
+  const why = colonizeProblem(f);
+  if (why) {
+    log(why);
+    return why;
+  }
+  const p = G.pl[f.at];
   const col = unloadColonists(f);
-  if (!col) return log('No colonists in this fleet.');
-  Object.assign(p, { o: f.o, pop: col, fac: 0, mn: 0, q: [], sc: 1 });
+  Object.assign(p, { o: f.o, pop: col, fac: 1, mn: 1, q: [], sc: 1 });
   tidy();
   log(NAMEP[f.o] + ' colonized ' + p.n + '.');
+  return '';
+}
+
+// Id of your most populous world, or null if you have none.
+function biggestWorld() {
+  const own = G.pl.filter(p => p.o == 0);
+  if (!own.length) return null;
+  return own.reduce((b, p) => (p.pop > b.pop ? p : b)).id;
 }
 
 function invade(f) {

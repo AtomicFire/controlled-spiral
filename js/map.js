@@ -73,6 +73,10 @@ function draw() {
       });
   }
 
+  // Your homeworld (if you still hold it) and your most populous world get highlighted names.
+  const homeId = G.pl[G.home] && G.pl[G.home].o == 0 ? G.home : null;
+  const bigId = biggestWorld();
+
   // Planets: filled in the owner's colour if known, hollow otherwise.
   G.pl.forEach(p => {
     const k = p.k;
@@ -101,27 +105,66 @@ function draw() {
 
     if (p.id == G.sel) ring(px, py, 9, css('--tx'), 1);
 
-    x.fillStyle = css('--mu');
-    if (L.labels && (p.id == G.sel || p.o == 0 || (G.z || 1) > 2)) x.fillText(p.n, px + 7, py + 3);
+    // Names: your homeworld in gold and your most populous world in bold white, so they stand out.
+    if (L.labels && (p.id == G.sel || p.o == 0 || (G.z || 1) > 2)) {
+      const isHome = p.id == homeId;
+      const isBig = p.id == bigId;
+      x.fillStyle = css(isHome ? '--rs' : isBig ? '--tx' : '--mu');
+      x.font = (isHome || isBig ? 'bold ' : '') + '11px sans-serif';
+      x.fillText(p.n, px + 7, py + 3);
+      x.font = '11px sans-serif';
+    }
 
-    // While picking a destination, label every world with distance/turns.
+    // While picking a destination, label every world with distance/turns. For a fleet carrying
+    // colonists, show habitability and who holds the world instead of the distance.
     if (G.arm && sf && sf.o == 0) {
       const d = Math.round(dist(sf, p));
-      x.fillStyle = css('--tx');
-      x.fillText(d + '/' + Math.ceil(d / fs(sf).spd) + 't', px - 12, py + 16);
+      const turns = Math.ceil(d / fs(sf).spd) + 't';
+      if (fs(sf).col > 0) {
+        const known = p.o == 0 || (k && k.h);
+        let text, col;
+        if (k && k.o >= 0) {
+          text = (k.o == 0 ? 'yours' : 'held') + ' ' + turns;
+          col = css(COL[k.o]);
+        } else if (!known) {
+          text = '?% ' + turns;
+          col = css('--mu');
+        } else {
+          text = h + '% ' + turns;
+          col = css(h ? '--ok' : '--bad');
+        }
+        x.fillStyle = col;
+        x.fillText(text, px - 12, py + 16);
+      } else {
+        x.fillStyle = css('--tx');
+        x.fillText(d + '/' + turns, px - 12, py + 16);
+      }
     }
   });
 
-  // Fleets: triangles above the planet (yours to the left, others to the right), offset when stacked.
-  // Their screen positions are saved in f._x/f._y so taps can find them.
+  // Fleets: triangles. At a planet they sit above it (yours to the left, others to the right);
+  // in deep space they sit right on their position (so on their route line), and yours point
+  // toward their destination. Stacked fleets are spread sideways.
+  // Screen positions are saved in f._x/f._y so taps can find them.
   G.fl.forEach(f => (f._x = null));
   const cn = {};
   const visible = L.fleets ? G.fl.filter(f => f.o == 0 || det(f.x, f.y) > 0) : [];
   visible.forEach(f => {
     const key = f.o + '|' + Math.round(f.x) + '|' + Math.round(f.y);
     const i = (cn[key] = (cn[key] || 0) + 1);
-    f._x = X(f.x) + (f.o ? 8 : -8) + (i - 1) * 8 * (f.o ? 1 : -1);
-    f._y = Y(f.y) - 10;
+    const inSpace = f.at == null;
+    if (inSpace) {
+      f._x = X(f.x) + (i - 1) * 8;
+      f._y = Y(f.y);
+    } else {
+      f._x = X(f.x) + (f.o ? 8 : -8) + (i - 1) * 8 * (f.o ? 1 : -1);
+      f._y = Y(f.y) - 10;
+    }
+    let angle = 0; // 0 = pointing up
+    if (inSpace && f.o == 0 && f.dest != null) {
+      const t = G.pl[f.dest];
+      angle = Math.atan2(t.y - f.y, t.x - f.x) + Math.PI / 2;
+    }
 
     if (f.id == G.fsel) {
       ring(f._x, f._y, 9, css('--tx'), 1);
@@ -134,13 +177,17 @@ function draw() {
       x.globalAlpha = 1;
     }
 
+    x.save();
+    x.translate(f._x, f._y);
+    x.rotate(angle);
     x.fillStyle = css(COL[f.o]);
     x.beginPath();
-    x.moveTo(f._x, f._y - 5);
-    x.lineTo(f._x + 4, f._y + 3);
-    x.lineTo(f._x - 4, f._y + 3);
+    x.moveTo(0, -5);
+    x.lineTo(4, 3);
+    x.lineTo(-4, 3);
     x.closePath();
     x.fill();
+    x.restore();
   });
 
   // Scale bar.

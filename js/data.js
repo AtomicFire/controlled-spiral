@@ -73,25 +73,8 @@ const NAMEP = ['You', 'Crimson League', 'Amber Pact'];
 const COL = ['--p0', '--p1', '--p2'];
 const FLD = { w: 'Weapons', p: 'Propulsion', a: 'Armor', e: 'Economy', s: 'Scanners' };
 
-const NAMES = (
-  'Aldera Brix Cygnar Dorne Eston Fenn Garrow Hale Ixion Jarl Kestra Lyra Morrow Nexa Orin Pell ' +
-  'Quill Rhea Sable Tarn Ulva Vesk Wren Xanth Yarrow Zeta Altair Boreas Calix Dray Elan Fornax ' +
-  'Gale Heron Isen Kiln Arcus Belen Corvo Dusk Ember Faro Glint Hydra Indra Juno Karst Lumen Mira ' +
-  'Nadir Onyx Pavo Quorin Rook Selk Thule Umber Vela Wyth Xeno Ysolde Zephyr Auriga Brisa Cinder ' +
-  'Delta Ester Frost Gryph Halcyon Iota Jade Argent Bryn Coral Dunmore Erebus Fjord Galen Hesper ' +
-  'Ilex Jovian Kova Lethe Marrow Nimbus Osric Petra Quell Riven Solace Tycho Ursa Vantor Wilder ' +
-  'Xyla Yonder Zircon Aster Bellis'
-).split(' ');
-
-// Star i's name. If there are more stars than names, names repeat with a numeral: "Aldera II".
-const ROMAN = ['', '', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
-const starName = i => {
-  const round = Math.floor(i / NAMES.length) + 1;
-  return NAMES[i % NAMES.length] + (ROMAN[round] ?? ' ' + round);
-};
-
 // Star counts the player can choose from on the start screen. Raise MAX_STARS freely:
-// the galaxy grows to fit, and names repeat with numerals once the list runs out.
+// the galaxy grows to fit, and star names are generated (see names.js).
 const MIN_STARS = 24;
 const MAX_STARS = 100;
 const DEFAULT_STARS = 72;

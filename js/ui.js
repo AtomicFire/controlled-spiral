@@ -44,6 +44,15 @@ function icon(d, px) {
 
 // ---------- Planet tab ----------
 
+// " (Homeworld)" / " (Largest world)" label for your special worlds, coloured as on the map.
+function worldTag(p) {
+  if (p.o != 0) return '';
+  const tags = [];
+  if (p.id == G.home) tags.push('<span class=r0>Homeworld</span>');
+  if (p.id == biggestWorld()) tags.push('Largest world');
+  return tags.length ? ` <span class=mu style="font-size:14px">(${tags.join(', ')})</span>` : '';
+}
+
 function pPlanet() {
   const p = G.pl[G.sel];
   if (!p) return '<p class=mu>Tap a world on the map.</p>';
@@ -53,7 +62,7 @@ function pPlanet() {
 
   // Habitability and minerals, if known.
   const kh = p.o == 0 || (p.k && p.k.h);
-  let s = `<h3>${p.n}</h3>`;
+  let s = `<h3>${p.n}${worldTag(p)}</h3>`;
   s += kh
     ? `<p>Habitability for your race: <b style="color:var(${h ? '--ok' : '--bad'})">${h}%</b>. ` +
       `Mineral concentrations (iron/boron/germanium): ${cf(p.c, 1, Math.round)}</p>`
@@ -122,7 +131,8 @@ function pPlanet() {
           : '';
         return (
           `<div class=row><span>${shipIcon}${it.l}: ${cf(it.rem)}<br>${eta}${waitText}${deadText}</span>` +
-          `<span><button data-a=qu data-v=${i}>Up</button><button data-a=qd data-v=${i}>Down</button>` +
+          `<span><button data-a=qt data-v=${i}>Priority</button>` +
+          `<button data-a=qu data-v=${i}>Up</button><button data-a=qd data-v=${i}>Down</button>` +
           `<button data-a=dq data-v=${i}>Remove</button></span></div>`
         );
       })
@@ -143,6 +153,17 @@ function pPlanet() {
 }
 
 // ---------- Fleets tab ----------
+
+// What you know about world p as a colony target, e.g. "87% habitable, unclaimed".
+function colonyInfo(p) {
+  const k = p.k;
+  if (p.o == 0) return '<span style="color:var(--p0)">already yours</span>';
+  if (k && k.o > 0) return `<span class=bd>held by ${NAMEP[k.o]}</span>`;
+  if (!k) return '<span class=mu>not scanned yet</span>';
+  if (!k.h) return '<span class=mu>habitability unknown</span>, unclaimed';
+  const h = hab(0, p);
+  return `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, unclaimed`;
+}
 
 function pFleet() {
   const mine = G.fl.filter(f => f.o == 0);
@@ -196,8 +217,19 @@ function pFleet() {
     `full detail within ${Math.round(scanR * Math.min(1, 0.4 + 0.1 * P.t.s))} ly. Colonists ${t.col}k.</p>`;
   if (!own) return s;
 
+  // Colony fleets: what you know about the destination.
+  if (t.col && f.dest != null) {
+    s += `<p>Destination ${G.pl[f.dest].n}: ${colonyInfo(G.pl[f.dest])}.</p>`;
+  }
+
   // Orders.
-  s += `<p><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? 'Tap a world (labels: ly/turns)' : 'Set destination'}</button>`;
+  const armHint = t.col ? 'Tap a world (labels: habitability/turns)' : 'Tap a world (labels: ly/turns)';
+  s += `<p><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? armHint : 'Set destination'}</button>`;
+  if (t.col) {
+    s += f.ac
+      ? '<button data-a=ac class=on>Auto-colonize on arrival: on</button>'
+      : '<button data-a=ac>Auto-colonize on arrival</button>';
+  }
   if (t.atk == 0 && !t.col) {
     s += f.auto != null
       ? '<button data-a=auto data-v=off class=on>Stop auto-scout</button>'
@@ -346,9 +378,18 @@ const evList = (ev, margin) =>
     )
     .join('');
 
+// The latest report, with earlier ones behind a show/hide button.
 function pRep() {
-  if (!G.reps.length) return '<p class=mu>No events yet. A report appears here after each turn.</p>';
-  return G.reps.map((r, i) => `<h3>Turn ${r.t}${i ? '' : ' report'}</h3>` + evList(r.ev, 6)).join('');
+  if (!G.reps.length) return '<p class=mu>No reports yet. A report appears here after each turn.</p>';
+  const one = r => evList(r.ev, 6) || '<p class=mu>Nothing to report this turn.</p>';
+  const [latest, ...older] = G.reps;
+  let s = `<h3>Turn ${latest.t} report</h3>` + one(latest);
+  if (older.length) {
+    s += `<p><button data-a=old class="${G.showOld ? 'on' : ''}">` +
+      `${G.showOld ? 'Hide' : 'Show'} earlier reports (${older.length})</button></p>`;
+    if (G.showOld) s += older.map(r => `<h3 class=mu>Turn ${r.t}</h3>` + one(r)).join('');
+  }
+  return s;
 }
 
 // ---------- Render ----------
@@ -370,6 +411,11 @@ function render() {
     .map(([k, l]) => `<button data-a=tab data-v=${k} class="${G.tab == k ? 'on' : ''}">${l}</button>`)
     .join('');
   $('#body').innerHTML = { planet: pPlanet, fleet: pFleet, emp: pEmp, design: pDesign, res: pRes, log: pLog, rep: pRep }[G.tab]();
+
+  // Start each tab (and each new report) scrolled to the top so nothing is missed.
+  if (G.tab != G.shownTab || G.scrollTop) $('#panel').scrollTop = 0;
+  G.shownTab = G.tab;
+  G.scrollTop = false;
 
   // Map layer toggles.
   $('#lyr').style.display = G.lyo ? 'block' : 'none';
@@ -426,6 +472,12 @@ document.addEventListener('click', e => {
       log('Not enough population to run more.');
     } else q(p, v, +b.dataset.i);
   } else if (a == 'dq') p.q.splice(+v, 1);
+  else if (a == 'qt') p.q.unshift(...p.q.splice(+v, 1)); // move to the front of the queue
+  else if (a == 'old') G.showOld = !G.showOld;
+  else if (a == 'ac') {
+    const f = fl();
+    if (f) f.ac = !f.ac;
+  }
   else if (a == 'qu' && +v > 0) {
     const i = +v;
     [p.q[i - 1], p.q[i]] = [p.q[i], p.q[i - 1]];

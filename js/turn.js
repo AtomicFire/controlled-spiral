@@ -109,6 +109,20 @@ function endTurn() {
   });
 
   G.pl.forEach(battle);
+
+  // Auto-colonize: your colony fleets flagged to settle on arrival try it once they're parked
+  // at a world (after any battle there). The flag is cleared either way.
+  G.fl
+    .filter(f => f.o == 0 && f.ac && f.at != null && f.dest == null)
+    .forEach(f => {
+      f.ac = false;
+      const p = G.pl[f.at];
+      const name = fname(f);
+      const why = colonize(f);
+      if (why) evt('warn', name + ' could not colonize ' + p.n + ': ' + why, p.id);
+      else evt('built', name + ' founded a colony at ' + p.n + '.', p.id);
+    });
+
   scan();
 
   // Victory: WIN worlds (half the galaxy), or no rival has worlds or colony ships left.
@@ -122,12 +136,13 @@ function endTurn() {
     log('Your empire has fallen.');
   }
 
+  // Every turn gets a report (even an empty one), shown at the top of the Report tab.
   G.turn++;
   G.rp = false;
-  if (G.ev.length) {
-    G.reps.unshift({ t: G.turn, ev: G.ev });
-    G.reps.length = Math.min(G.reps.length, 8);
-    G.tab = 'rep';
-  }
+  G.reps.unshift({ t: G.turn, ev: G.ev });
+  G.reps.length = Math.min(G.reps.length, 10);
+  G.showOld = false; // earlier reports start hidden again
+  G.tab = 'rep';
+  G.scrollTop = true;
   render();
 }
