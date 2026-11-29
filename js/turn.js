@@ -25,26 +25,56 @@ function endTurn() {
       }
     });
 
-  // Auto-intercept: fleets guarding a post chase the nearest enemy fleet you can see within
-  // range of the post, and return to the post when there's none.
+  // Auto-intercept. Two modes (f.ic.mode):
+  //   'fleet': chase the nearest enemy fleet you can see within range of the fleet itself (the
+  //            range moves with it); when there's none, resume any route it was on.
+  //   'area':  defend a world or point (the post): chase enemies only inside the area, and go
+  //            back to the post once the enemy is beaten or has left the area.
   G.fl
     .filter(f => f.o == 0 && f.ic && !f.scrap)
     .forEach(f => {
-      const post = f.ic;
+      const ic = f.ic;
+      const centre = icCentre(f);
       const foe = G.fl
-        .filter(e => e.o != 0 && detFleet(e) > 0 && dist(e, post) <= post.r)
+        .filter(e => e.o != 0 && detFleet(e) > 0 && dist(e, centre) <= ic.r)
         .sort((a, b) => dist(a, f) - dist(b, f))[0];
       if (foe) {
-        if (f.tgt != foe.id) evt('move', `${fname(f)} is moving to intercept a ${NAMEP[foe.o]} fleet.`, null, f.id);
+        if (f.tgt != foe.id) {
+          evt('move', `${fname(f)} is moving to intercept a ${NAMEP[foe.o]} fleet.`, null, f.id);
+          if (ic.mode == 'fleet' && f.tgt == null && (f.dest != null || f.wp)) ic.resume = { dest: f.dest, wp: f.wp };
+        }
         Object.assign(f, { tgt: foe.id, dest: null, wp: null });
       } else {
         f.tgt = null;
-        const home = post.pid != null ? f.at != post.pid : dist(f, post) > 1;
-        if (home && !moving(f)) {
-          if (post.pid != null) f.dest = post.pid;
-          else f.wp = { x: post.x, y: post.y };
+        if (ic.mode == 'fleet') {
+          if (ic.resume && !moving(f)) Object.assign(f, ic.resume);
+          ic.resume = null;
+        } else {
+          const away = ic.pid != null ? f.at != ic.pid : dist(f, ic) > 1;
+          if (away && !moving(f)) {
+            if (ic.pid != null) f.dest = ic.pid;
+            else f.wp = { x: ic.x, y: ic.y };
+          }
         }
       }
+    });
+
+  // Your fleets with no weapons (scouts, colony ships) don't linger at hostile worlds: an enemy
+  // world, or one with armed enemy ships. They head for your nearest world (or, failing that, the
+  // nearest world you know to be unclaimed). Colony fleets ordered to invade or settle stay.
+  G.fl
+    .filter(f => f.o == 0 && f.at != null && !moving(f) && fs(f).atk == 0 && !f.scrap)
+    .forEach(f => {
+      const p = G.pl[f.at];
+      const armedFoes = G.fl.some(g => g.o != 0 && g.at == p.id && fs(g).atk > 0);
+      const enemyWorld = p.o > 0;
+      const staying = (f.inv || f.ac) && !armedFoes && !p.def;
+      if (!(armedFoes || enemyWorld) || staying || (f.auto != null && f.autoLive)) return;
+      const near = list => list.sort((a, b) => dist(a, f) - dist(b, f))[0];
+      const safe = near(G.pl.filter(q => q.o == 0)) || near(G.pl.filter(q => q.id != p.id && q.k && q.k.o < 0));
+      if (!safe) return;
+      f.dest = safe.id;
+      evt('move', `${fname(f)} has no weapons, so it is leaving hostile ${p.n} for ${safe.n}.`, p.id, f.id);
     });
 
   G.P.forEach((P, o) => {
@@ -63,7 +93,7 @@ function endTurn() {
         const h = hab(o, p);
         if (h == 0) p.pop *= 0.9;
         else {
-          p.pop += p.pop * P.r.rate * (1 - p.pop / (h * 10));
+          p.pop += p.pop * P.r.rate * pace('growth') * (1 - p.pop / (h * 10));
           if (p.pop > h * 10) p.pop = h * 10;
         }
 
@@ -101,6 +131,11 @@ function endTurn() {
             if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting for ${colonists}k colonists (the world needs ${colonists + MIN_POP_LEFT}k).`, p.id);
             break;
           }
+          const cp = it.t == 'ship' ? HULLS[P.ds[it.d].h].cp : 0;
+          if (cp && cpUsed(o) + cp > cpCap(P)) {
+            if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting: your fleet is at its command limit (${cpUsed(o)} of ${cpCap(P)} points; it needs ${cp}). Research Logistics, or scrap ships.`, p.id);
+            break;
+          }
           p.q.shift();
           if (it.t == 'fac') p.fac++;
           else if (it.t == 'mine') p.mn++;
@@ -127,18 +162,21 @@ function endTurn() {
         }
       });
 
-    // Research. Report what a breakthrough unlocks.
-    P.pts += tot;
-    const c = rc(P.t[P.fld]);
-    if (P.pts >= c) {
-      P.pts -= c;
-      P.t[P.fld]++;
+    // Research: most goes to the focus field, the rest is shared by the others. Report what
+    // each breakthrough unlocks.
+    const share = researchShare(P);
+    for (const k in FLD) {
+      P.rp[k] = (P.rp[k] || 0) + tot * pace('research') * share[k];
+      const c = rc(P.t[k]);
+      if (P.rp[k] < c) continue;
+      P.rp[k] -= c;
+      P.t[k]++;
       if (o == 0) {
         const fresh = unlocked(P).filter(x => !before.includes(x));
+        before.push(...fresh);
         evt(
           'research',
-          `<b>${FLD[P.fld]} research reached level ${P.t[P.fld]}.</b>` +
-            (fresh.length ? ` <b class=r0>New: ${fresh.join(', ')}.</b>` : '')
+          `<b>${FLD[k]} research reached level ${P.t[k]}.</b>` + (fresh.length ? ` <b class=r0>New: ${fresh.join(', ')}.</b>` : '')
         );
       }
     }
@@ -188,6 +226,18 @@ function endTurn() {
 
   G.pl.forEach(battle);
   spaceBattles();
+  G.pl.forEach(groundWar);
+
+  // Repairs: damaged ships idle at one of their owner's worlds fix REPAIR_RATE of their armor a turn.
+  G.fl.forEach(f => {
+    if (!f.dmg || f.at == null || moving(f) || G.pl[f.at].o != f.o) return;
+    const P = G.P[f.o];
+    for (const d in f.dmg) {
+      const was = f.dmg[d];
+      f.dmg[d] = Math.max(0, was - REPAIR_RATE * ds(P, P.ds[d]).hp * f.sh[d]);
+      if (f.o == 0 && was > 0 && !f.dmg[d]) evt('move', `${fname(f)}: repairs to its ${P.ds[d].n} ships are complete.`, f.at, f.id);
+    }
+  });
   G.fl.forEach(f => {
     if (f.bomb && (f.at == null || G.pl[f.at].o < 0 || G.pl[f.at].o == f.o)) f.bomb = false;
   });
@@ -244,5 +294,6 @@ function endTurn() {
   G.showOld = false; // earlier reports start hidden again
   G.tab = 'rep';
   G.scrollTop = true;
+  saveGame(AUTOSAVE); // keep the latest turn (errors, e.g. storage full, are ignored here)
   render();
 }

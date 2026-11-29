@@ -19,13 +19,48 @@ const REFINE_RESERVE = 50;
 
 // Hulls: n = name, s = slots, c = cost, hp = base armor, m = mass, req = tech needed.
 // The colony hull is sturdy (armor x1.5) but a poor gun platform (weapons x0.5).
+// cp = command points each ship uses (colony hulls are exempt); see CP_BASE below.
 const HULLS = [
-  { n: 'Scout', s: 3, c: [5, 1, 0, 1], hp: 15, m: 10 },
-  { n: 'Frigate', s: 5, c: [12, 3, 1, 1], hp: 40, m: 30 },
-  { n: 'Cruiser', s: 7, c: [22, 6, 2, 2], hp: 90, m: 70 },
-  { n: 'Colony hull', s: 4, c: [14, 2, 0, 3], hp: 25, m: 25, armorX: 1.5, weaponX: 0.5 },
-  { n: 'Battleship', s: 10, c: [40, 10, 4, 4], hp: 200, m: 140, req: { a: 4 } },
-  { n: 'Dreadnought', s: 13, c: [70, 16, 8, 8], hp: 380, m: 230, req: { a: 7, p: 5 } },
+  { n: 'Scout', s: 3, c: [5, 1, 0, 1], hp: 15, m: 10, cp: 1 },
+  { n: 'Frigate', s: 5, c: [12, 3, 1, 1], hp: 40, m: 30, cp: 2 },
+  { n: 'Cruiser', s: 7, c: [22, 6, 2, 2], hp: 90, m: 70, cp: 4 },
+  { n: 'Colony hull', s: 4, c: [14, 2, 0, 3], hp: 25, m: 25, armorX: 1.5, weaponX: 0.5, cp: 0 },
+  { n: 'Battleship', s: 10, c: [40, 10, 4, 4], hp: 200, m: 140, req: { a: 4 }, cp: 8 },
+  { n: 'Dreadnought', s: 13, c: [70, 16, 8, 8], hp: 380, m: 230, req: { a: 7, p: 5 }, cp: 14 },
+];
+// Hull indexes from smallest to largest, for listing designs.
+const HULL_ORDER = [0, 3, 1, 2, 4, 5];
+
+// Fleet command: a player's ships may use at most CP_BASE + CP_PER_LEVEL x Logistics level
+// command points. A ship that would go over the limit waits in the queue.
+const CP_BASE = 16;
+const CP_PER_LEVEL = 10;
+
+// Game pace. The base pace is slow: ship speed, population growth and research are divided by
+// SLOW. The start screen has a multiplier for each (G.speed), e.g. to test at a fast pace.
+const SLOW = 4;
+const SPEED_DEFAULT = { ship: 1, growth: 1, research: 1 };
+
+// Damage: ships keep damage after a battle until they are idle at one of their owner's worlds,
+// where REPAIR_RATE of their full armor is repaired each turn.
+const REPAIR_RATE = 0.25;
+
+// Ground invasion: landed colonists fight the population over several turns. Each turn the
+// defenders kill GROUND_DEF x their population of troops (k), the troops kill GROUND_ATK x
+// troops of the population, and each defense kills GROUND_PER_DEF troops.
+const GROUND_DEF = 0.12;
+const GROUND_ATK = 0.25;
+const GROUND_PER_DEF = 4;
+
+// Research: FOCUS_DEFAULT % of research goes to the chosen field, the rest is shared equally.
+const FOCUS_DEFAULT = 70;
+
+// Class names for the computer players' ship designs (so intelligence on a class tells you what
+// it is, rather than just the hull).
+const CLASS_NAMES = [
+  'Hornet', 'Lance', 'Warden', 'Viper', 'Talon', 'Bastion', 'Corsair', 'Halberd', 'Wraith', 'Sabre',
+  'Aegis', 'Marauder', 'Sentinel', 'Harrier', 'Basilisk', 'Tempest', 'Paladin', 'Reaver', 'Kestrel', 'Onslaught',
+  'Vanguard', 'Spectre', 'Cyclone', 'Gorgon', 'Pike', 'Mantis', 'Rampart', 'Scythe', 'Drake', 'Nomad',
 ];
 
 // Ship parts. m = mass; req = tech needed (see FLD); ic = icon colour; cat = icon placement
@@ -138,10 +173,7 @@ const EVADE_MAX = 0.75;
 const COLLATERAL_POP = 0.08; // share of population lost when all defenders are destroyed
 const BOMB_SPLIT = 0.4; // share of a bombarding fleet's fire aimed at the population while defenders remain
 const BOMB_DEFENDER_BONUS = 1.15; // defenders' attack while their population is being bombarded
-const BOMB_KILL = 0.1; // population (k) killed per point of bombardment damage
-// Invasion: colonists land only once a world has no defenses and no armed ships; they win if
-// they outnumber INVADE_RATIO x the defending population.
-const INVADE_RATIO = 0.83;
+const BOMB_KILL = 0.03; // population (k) killed per point of bombardment damage
 
 // Races. Any trait left out takes the value in RACE_DEFAULTS:
 //   rate = population growth, econ = resources, atk = weapon damage, mine = mineral output,
@@ -189,6 +221,7 @@ const FLD_INFO = {
   a: 'Ship and defense armor +12% per level. Unlocks better armor, shields and deflectors, tougher defenses, and the Battleship and Dreadnought hulls.',
   e: 'Goods output +8% per level on every world. Unlocks the Habitat module (50k colonists).',
   s: 'Planetary scanner range +5% and fleet scanner range +15 ly per level; each level cuts enemy stealth by 5% and widens fleet scanners’ full-detail zone. Unlocks better scanners; from Penetrating scanners (level 5), worlds can be surveyed from a distance.',
+  l: `Fleet command: each level raises your command point limit by ${CP_PER_LEVEL} (from ${CP_BASE}), so you can field more and bigger ships.`,
   c: 'Cloaks give +4% more stealth per level. Unlocks jammers (1), cloaks (2), blackout jammers (4) and phase cloaks (5).',
 };
 
@@ -216,7 +249,7 @@ const SAME_PLACE = 15;
 // Player names and colours (player 0 is you), and research field names.
 const NAMEP = ['You', 'Crimson League', 'Amber Pact'];
 const COL = ['--p0', '--p1', '--p2'];
-const FLD = { w: 'Weapons', p: 'Propulsion', a: 'Armor', e: 'Economy', s: 'Scanners', c: 'Electronic warfare' };
+const FLD = { w: 'Weapons', p: 'Propulsion', a: 'Armor', e: 'Economy', s: 'Scanners', c: 'Electronic warfare', l: 'Logistics' };
 
 // Star counts the player can choose from on the start screen. Raise MAX_STARS freely:
 // the galaxy grows to fit, and star names are generated (see names.js).

@@ -64,10 +64,12 @@ function draw() {
   if (L.scan && sp && sp.o == 0) ring(X(sp.x), Y(sp.y), psr(sp) * sc, css('--p0'), 0.8, [6, 4]);
   if (L.scan && sf && sf.o == 0) ring(X(sf.x), Y(sf.y), fleetScan(sf) * sc, css('--p1'), 0.9, [3, 3]);
 
-  // The selected fleet's auto-intercept zone, around its guard post.
+  // The selected fleet's auto-intercept zone: around the fleet itself, or around the post it
+  // defends (marked with an x).
   if (sf && sf.o == 0 && sf.ic) {
-    ring(X(sf.ic.x), Y(sf.ic.y), sf.ic.r * sc, css('--bad'), 0.9, [8, 4]);
-    cross(X(sf.ic.x), Y(sf.ic.y), css('--bad'));
+    const c = icCentre(sf);
+    ring(X(c.x), Y(c.y), sf.ic.r * sc, css('--bad'), 0.9, [8, 4]);
+    if (sf.ic.mode != 'fleet') cross(X(c.x), Y(c.y), css('--bad'));
   }
 
   x.font = '11px sans-serif';
@@ -306,10 +308,10 @@ function drawTerritory(x, r, sc, css) {
     }
   }
   const cols3 = [0, 1, 2].map(o => css(COL[o]));
-  // Fill.
-  x.globalAlpha = 0.07;
+  // Fill: your territory a little stronger than rivals'.
   for (let k = 0; k < own.length; k++) {
     if (own[k] < 0) continue;
+    x.globalAlpha = own[k] == 0 ? 0.13 : 0.09;
     x.fillStyle = cols3[own[k]];
     x.fillRect((k % cols) * cell, Math.floor(k / cols) * cell, cell, cell);
   }

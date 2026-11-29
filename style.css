@@ -266,3 +266,52 @@ p {
 #rp {
   background: var(--bg);
 }
+
+/* Production: queue on the left, add buttons in a column on the right (stacked on phones,
+   add buttons first so they don't move as the queue grows) */
+.prod {
+  display: grid;
+  grid-template-columns: 1fr minmax(190px, 34%);
+  gap: 12px;
+  align-items: start;
+}
+.padd button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+@media (max-width: 600px) {
+  .prod {
+    grid-template-columns: 1fr;
+  }
+  .padd {
+    order: -1;
+  }
+  .padd button {
+    display: inline-block;
+    width: auto;
+  }
+}
+
+/* Fleets in the same place as the selected fleet */
+button.here {
+  border-color: var(--p0);
+  background: color-mix(in srgb, var(--p0) 14%, transparent);
+}
+
+/* Report alerts: attacks on your worlds */
+.ev.alert {
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+#top > span {
+  display: flex;
+  gap: 4px;
+}
+.pq .row button {
+  padding: 2px 7px;
+  font-size: 13px;
+  margin: 1px;
+}

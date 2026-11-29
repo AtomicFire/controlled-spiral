@@ -74,6 +74,16 @@ const res = p => Math.floor(baseGoods(p) + refine(p).goods);
 // Minerals mined per turn at world p, [transition, noble, light].
 const mined = p => p.c.map(c => (p.mn * c * G.P[p.o].r.mine) / 100);
 
+// How player P's research is split between fields: focus% to the focus field, the rest equally.
+function researchShare(P) {
+  const ks = Object.keys(FLD);
+  const f = (P.focus != null ? P.focus : FOCUS_DEFAULT) / 100;
+  return Object.fromEntries(ks.map(k => [k, k == P.fld ? f : (1 - f) / (ks.length - 1)]));
+}
+
+// Centre of fleet f's auto-intercept range: the fleet itself ('fleet' mode) or its post ('area').
+const icCentre = f => (f.ic.mode == 'fleet' ? f : f.ic);
+
 // Research cost to go from level l to l+1.
 const rc = l => Math.round(25 * Math.pow(l + 1, 1.5));
 
@@ -111,7 +121,9 @@ function ds(P, d) {
     cost,
     mass,
     th,
-    spd: Math.round(Math.min(220, 10 + 50 * Math.pow(th / mass, 0.75)) * P.r.spd),
+    // Speed in ly per turn, scaled by the game pace (see SLOW and G.speed).
+    spd: Math.max(1, Math.round(Math.min(220, 10 + 50 * Math.pow(th / mass, 0.75)) * P.r.spd * pace('ship'))),
+    cp: H.cp, // command points
     b,
     mi,
     ra,
@@ -129,7 +141,19 @@ function ds(P, d) {
   };
 }
 
+// Game pace multiplier for 'ship' speed, population 'growth' or 'research' (see SLOW).
+const pace = k => ((G && G.speed && G.speed[k]) || 1) / SLOW;
+
+// Command points: player o's ships in service (colony hulls are exempt), and its limit.
+const cpUsed = o =>
+  G.fl.filter(f => f.o == o).reduce((a, f) => a + Object.entries(f.sh).reduce((b, [d, n]) => b + HULLS[G.P[o].ds[d].h].cp * n, 0), 0);
+const cpCap = P => CP_BASE + CP_PER_LEVEL * (P.t.l || 0);
+
+// Damage fleet f's ships of design d carry (armor points lost, shared among them).
+const dmgOf = (f, d) => (f.dmg && f.dmg[d]) || 0;
+
 // Combined stats of fleet f. Speed is that of the slowest ship; scan is the best.
+// hp is the armor left after damage; hpMax is undamaged armor.
 // Stealth and evasion are averaged by mass, so one big ship gives the whole fleet away.
 // Noise (from jammers) is how much closer enemies must be to identify the fleet.
 function fs(f) {
@@ -149,6 +173,8 @@ function fs(f) {
     cloakMass += t.cloak * t.mass * n;
     evMass += evasion(t, f) * t.mass * n;
   }
+  s.hpMax = s.hp;
+  for (const d in f.sh) s.hp -= dmgOf(f, d);
   s.cloak = s.mass ? cloakMass / s.mass : 0;
   s.ev = s.mass ? evMass / s.mass : 0;
   s.noise = s.n ? Math.min(NOISE_MAX, (NOISE_PER_JAMMER * s.jm) / s.n) : 0;
@@ -233,7 +259,11 @@ const samePlace = (a, b) =>
 
 // Move all of fleet `from`'s ships into fleet `into`.
 function mergeFleets(into, from) {
-  for (const d in from.sh) into.sh[d] = (into.sh[d] || 0) + from.sh[d];
+  into.dmg = into.dmg || {};
+  for (const d in from.sh) {
+    into.sh[d] = (into.sh[d] || 0) + from.sh[d];
+    if (dmgOf(from, d)) into.dmg[d] = dmgOf(into, d) + dmgOf(from, d);
+  }
   from.sh = {};
   tidy();
 }
@@ -246,8 +276,17 @@ function splitFleet(f, counts) {
     if (n > 0) sh[d] = n;
   }
   if (!Object.keys(sh).length) return null;
-  for (const d in sh) f.sh[d] -= sh[d];
   const g = newFleet(f.o, f.at, f.x, f.y, sh);
+  // Damage moves with the ships, in proportion.
+  g.dmg = {};
+  for (const d in sh) {
+    const moved = (dmgOf(f, d) * sh[d]) / f.sh[d];
+    if (moved) {
+      g.dmg[d] = moved;
+      f.dmg[d] -= moved;
+    }
+    f.sh[d] -= sh[d];
+  }
   tidy();
   return g;
 }
@@ -275,6 +314,7 @@ function orderScrap(f) {
 function tidy() {
   G.fl.forEach(f => {
     for (const d in f.sh) if (f.sh[d] <= 0) delete f.sh[d];
+    for (const d in f.dmg || {}) if (!f.sh[d] || f.dmg[d] <= 0.01) delete f.dmg[d];
   });
   G.fl = G.fl.filter(f => Object.keys(f.sh).length);
   if (!G.fl.some(f => f.id == G.fsel)) G.fsel = null;
@@ -292,6 +332,7 @@ function q(p, t, d) {
   else if (t == 'def') item = { t, l: 'Defense', rem: [...DEF_COST] };
   else if (t == 'scan') item = { t, lv: d, l: 'Scanner: ' + SCN[d].n, rem: [...SCN[d].c] };
   else item = { t, d, l: P.ds[d].n, rem: [...ds(P, P.ds[d]).cost] };
+  item.full = [...item.rem]; // full cost, to work out what's been paid
   p.q.push(item);
 }
 
@@ -353,16 +394,24 @@ function spiralPoint() {
   return [clamp(GW / 2 + r * Math.cos(a), GW), clamp(GH / 2 + r * Math.sin(a) * tilt, GH)];
 }
 
-function newGame(ri) {
+// A class name no ship design of player P uses yet (for the computer players' designs).
+function className(P) {
+  const free = CLASS_NAMES.filter(n => !P.ds.some(d => d.n == n));
+  return free.length ? free[rr(0, free.length)] : 'Class ' + (P.ds.length + 1);
+}
+
+// Start a new game as race ri. speed = pace multipliers {ship, growth, research} (see SLOW).
+function newGame(ri, speed) {
   const mk = (r, ai) => ({
     r: RACES[r],
     ai,
     temp: rr(30, 70),
     grav: rr(30, 70),
-    t: { w: 0, p: 0, a: 0, e: 0, s: 0, c: 0, ...RACES[r].t0 }, // tech levels
-    pts: 0, // research points banked
+    t: { w: 0, p: 0, a: 0, e: 0, s: 0, c: 0, l: 0, ...RACES[r].t0 }, // tech levels
+    rp: { w: 0, p: 0, a: 0, e: 0, s: 0, c: 0, l: 0 }, // research points banked in each field
     pct: 15, // % of resources spent on research
-    fld: 'w', // current research field
+    fld: 'w', // focus research field
+    focus: FOCUS_DEFAULT, // % of research going to the focus field
     war: [2, 3], // design indexes the AI builds as warships
     know: {}, // AI only: what it has seen of each planet, by id ({o, h, t})
     ds: [
@@ -375,6 +424,8 @@ function newGame(ri) {
 
   G = {
     turn: 1,
+    speed: { ...SPEED_DEFAULT, ...(speed || {}) }, // game pace multipliers
+    cfg: { n: NPL }, // galaxy size
     pl: [], // planets
     fl: [], // fleets
     log: [],
@@ -408,6 +459,16 @@ function newGame(ri) {
   };
 
   GAL = { arms: 2, turns: 0.6 + R() * 0.25, rot: R() * 2 * Math.PI };
+
+  // The computer players' designs get class names, so intelligence on a class tells you more
+  // than its hull. (Keys identify the AI's standard designs.)
+  G.P.forEach(P => {
+    if (!P.ai) return;
+    P.ds.forEach((d, i) => {
+      d.key = 'std' + i;
+      d.n = className(P);
+    });
+  });
 
   // Place NPL stars in a spiral galaxy, keeping them a minimum distance apart.
   // If placement gets stuck, the minimum distance is relaxed a little.
@@ -652,7 +713,7 @@ function gatherIntel(src) {
   };
   const note = (store, id, key, v) => ((store[id] = store[id] || {})[key] = { v, t: G.turn });
   const techFact = o => {
-    const k = Object.keys(FLD)[rr(0, 6)];
+    const k = Object.keys(FLD)[rr(0, Object.keys(FLD).length)];
     G.rt[o][k] = { v: G.P[o].t[k], t: G.turn };
     return `their ${FLD[k]} tech is level ${G.P[o].t[k]}`;
   };
@@ -763,8 +824,8 @@ function biggestWorld() {
 }
 
 // Invasion: colony ships land their colonists on an enemy world as troops. They can only land
-// once the world has no defenses and no armed ships guarding it, and they win if they outnumber
-// INVADE_RATIO x its population (bombard the population first to make that easier).
+// once the world has no defenses and no armed ships guarding it. The troops then fight the
+// population over several turns (see groundWar), which gives the defender time to respond.
 // Why fleet f can't invade where it is, or '' if it can.
 function invadeProblem(f) {
   if (f.at == null) return 'It is in deep space, not at a world.';
@@ -776,68 +837,112 @@ function invadeProblem(f) {
     return 'Armed ships still guard this world: defeat them first.';
   }
   if (p.def > 0) return `Its ${p.def} defenses would shoot down the landing craft: destroy them with warships first.`;
+  if (p.siege && p.siege.o != f.o) return 'Another empire is already fighting for this world.';
   return '';
 }
 
 const whose = o => (o == 0 ? 'Your' : NAMEP[o] + "'s");
+const turnsText = n => n + (n == 1 ? ' turn' : ' turns');
 
-// Invade the world fleet f is at. Returns '' if the invasion went ahead (won or lost), or the
-// reason it couldn't. Reports the result to you if you were either side.
+// Change world p's owner to o (-1 = abandoned). If you lose a world you always know it.
+function setOwner(p, o, fields) {
+  const was = p.o;
+  Object.assign(p, { o, q: [], sc: 1, plan: o == 0 ? defaultPlan() : null, siege: null }, fields);
+  if (was == 0 && o != 0) p.k = { ...(p.k || {}), o, t: G.turn, pop: o < 0 ? 0 : null, approx: true, h: 2 };
+  if (o == 0) applyPlan(p);
+}
+
+// Land fleet f's colonists on the enemy world it's at, starting (or reinforcing) a ground war.
+// Returns '' if they landed, or the reason they couldn't.
 function invade(f) {
   if (!f) return 'No fleet.';
   const why = invadeProblem(f);
   if (why) return why;
   const p = G.pl[f.at];
-  const defender = p.o;
   const col = unloadColonists(f);
-  const pop = Math.round(p.pop);
-  const need = Math.ceil(pop * INVADE_RATIO);
-  let text;
-  let won = col > need;
-  if (won) {
-    const fac = Math.floor(p.fac / 2);
-    const mn = Math.floor(p.mn / 2);
-    const left = Math.max(10, Math.round(col - need));
-    text =
-      `${whose(f.o)} invasion of ${p.n} succeeded: ${col}k colonists overwhelmed ${pop}k defenders ` +
-      `(needed more than ${need}k). The world changes hands with ${fac} factories and ${mn} mines; ${left}k settlers remain.`;
-    Object.assign(p, { o: f.o, pop: left, fac, mn, def: 0, q: [], sc: 1, plan: f.o == 0 ? defaultPlan() : null });
-    if (f.o == 0) applyPlan(p);
-  } else {
-    const lost = Math.min(pop - 1, Math.round(col * 0.6));
-    p.pop -= lost;
-    text =
-      `${whose(f.o)} invasion of ${p.n} failed: ${col}k colonists were beaten by ${pop}k defenders ` +
-      `(needed more than ${need}k). The defenders lost ${lost}k.`;
-  }
-  if (f.o == 0) evt(won ? 'colony' : 'combat', text, p.id);
-  else if (defender == 0) evt('combat', text, p.id);
+  if (p.siege) p.siege.troops += col;
+  else p.siege = { o: f.o, troops: col, t: G.turn };
+  const fc = groundForecast(p.siege.troops, p.pop, p.def);
+  const text =
+    `${whose(f.o)} troops landed on ${p.n}: ${Math.round(p.siege.troops)}k against ${Math.round(p.pop)}k defenders. ` +
+    (fc.win ? `At this rate the world falls in about ${turnsText(fc.turns)}.` : `At this rate the defenders win in about ${turnsText(fc.turns)}.`);
+  if (f.o == 0 || p.o == 0) evt(p.o == 0 ? 'alert' : 'combat', text, p.id);
   else log(text);
   tidy();
   return '';
 }
 
+// One turn of fighting between troops and population (and any defenses since built).
+function groundStep(troops, pop, def) {
+  const killTroops = pop * GROUND_DEF + def * GROUND_PER_DEF;
+  const killPop = troops * GROUND_ATK;
+  return [Math.max(0, troops - killTroops), Math.max(0, pop - killPop)];
+}
+
+// How a ground war would go if nothing changed: {win: troops take the world, turns}.
+function groundForecast(troops, pop, def = 0) {
+  for (let t = 1; t <= 60; t++) {
+    [troops, pop] = groundStep(troops, pop, def);
+    if (pop < 1) return { win: true, turns: t };
+    if (troops < 0.5) return { win: false, turns: t };
+  }
+  return { win: false, turns: 60 };
+}
+
+// Each turn, every world with troops on it fights. Reported (highlighted) if you're either side.
+function groundWar(p) {
+  const s = p.siege;
+  if (!s) return;
+  if (p.o < 0 || p.o == s.o) return (p.siege = null);
+  const pop0 = p.pop;
+  const tr0 = s.troops;
+  [s.troops, p.pop] = groundStep(s.troops, p.pop, p.def || 0);
+  const tell = (t, kind) => (s.o == 0 || p.o == 0 ? evt(kind, t, p.id) : log(t));
+  if (p.pop < 1) {
+    const left = Math.max(5, Math.round(s.troops));
+    tell(
+      `${whose(s.o)} invasion of ${p.n} succeeded: the last defenders fell. The world changes hands with ` +
+        `${Math.floor(p.fac / 2)} factories and ${Math.floor(p.mn / 2)} mines; ${left}k troops settle there.`,
+      s.o == 0 ? 'colony' : 'alert'
+    );
+    setOwner(p, s.o, { pop: left, fac: Math.floor(p.fac / 2), mn: Math.floor(p.mn / 2), def: 0 });
+  } else if (s.troops < 0.5) {
+    tell(`${whose(s.o)} invasion of ${p.n} was defeated: all troops are dead. ${Math.round(p.pop)}k defenders survive.`, s.o == 0 ? 'combat' : 'alert');
+    p.siege = null;
+  } else {
+    const fc = groundForecast(s.troops, p.pop, p.def || 0);
+    tell(
+      `Ground war on ${p.n} (${whose(s.o).toLowerCase() == 'your' ? 'your troops' : NAMEP[s.o] + ' troops'} vs ${p.o == 0 ? 'your people' : NAMEP[p.o]}): ` +
+        `troops ${Math.round(tr0)}k → ${Math.round(s.troops)}k, defenders ${Math.round(pop0)}k → ${Math.round(p.pop)}k. ` +
+        (fc.win ? `The world falls in about ${turnsText(fc.turns)} unless stopped.` : `The invaders are beaten in about ${turnsText(fc.turns)}.`),
+      'alert'
+    );
+  }
+}
+
 // What an invasion by your fleet f at an enemy world would face, as text for the Fleets tab.
 function invadeOdds(f) {
   const p = G.pl[f.at];
-  const col = fs(f).col;
+  const col = fs(f).col + (p.siege && p.siege.o == 0 ? p.siege.troops : 0);
   const k = p.k;
   const known = k && k.pop != null && k.t >= G.turn - 1;
   const est = known ? `${k.approx ? 'about ' : ''}${k.pop}k` : 'an unknown number of';
-  const verdict = known
-    ? col > k.pop * INVADE_RATIO
-      ? '<b style="color:var(--ok)">likely to succeed</b>'
-      : `<span class=bd>likely to fail</span> (you need more than ${Math.ceil(k.pop * INVADE_RATIO)}k: bombard the population first, or bring more colony ships)`
-    : '<span class=mu>odds unknown (get a closer scan)</span>';
-  return `Invasion: your ${col}k colonists against ${est} defenders: ${verdict}.`;
+  let verdict = '<span class=mu>odds unknown (get a closer scan)</span>';
+  if (known) {
+    const fc = groundForecast(col, k.pop, p.def || 0);
+    verdict = fc.win
+      ? `<b style="color:var(--ok)">likely to win in about ${turnsText(fc.turns)}</b>`
+      : `<span class=bd>likely to lose</span> (bombard the population first, or bring more colony ships)`;
+  }
+  return `Invasion: your ${Math.round(col)}k troops against ${est} defenders, fighting over several turns: ${verdict}.`;
 }
 
 // A world whose population has been wiped out is abandoned: everything on it is lost.
 function abandonIfEmpty(p) {
   if (p.o < 0 || p.pop >= 1) return;
   const o = p.o;
-  if (o == 0 || det(p.x, p.y)) evt('combat', `${p.n} ${o == 0 ? '(yours)' : '(' + NAMEP[o] + ')'} has lost its entire population and is now abandoned.`, p.id);
-  Object.assign(p, { o: -1, pop: 0, fac: 0, mn: 0, def: 0, q: [], plan: null, sc: 1 });
+  if (o == 0 || det(p.x, p.y)) evt(o == 0 ? 'alert' : 'combat', `${p.n} ${o == 0 ? '(yours)' : '(' + NAMEP[o] + ')'} has lost its entire population and is now abandoned.`, p.id);
+  setOwner(p, -1, { pop: 0, fac: 0, mn: 0, def: 0 });
 }
 
 // ---------- Fleet descriptions ----------
@@ -864,10 +969,13 @@ const desc = f =>
 // New colonies get defaultPlan(); edit it on the Planet tab.
 //   on: plan active
 //   mf: keep building mines and factories, in equal numbers (a mine first), up to what the population can run
-//   scan: scanner level to build (0 = none); waits until you have the tech
+//   scan: keep upgrading to the best planetary scanner your tech allows
 //   guards: number of armed ships to keep stationed at the world, of design guardDesign
 //   defs: number of defenses to build
-const defaultPlan = () => ({ on: true, mf: true, scan: 2, guards: 2, guardDesign: 2, defs: 2 });
+const defaultPlan = () => ({ on: true, mf: true, scan: true, guards: 2, guardDesign: 2, defs: 2 });
+
+// The best planetary scanner level player P's tech allows.
+const bestScanner = P => SCN.reduce((b, S, l) => (l > 1 && ok(P, { s: S.req }) ? l : b), 1);
 
 // Queue the plan's next items at world p, keeping at most 2 items queued (manual items count).
 // Order: the first few mines/factories, then the scanner, defenses, guards, then more mines/factories.
@@ -894,12 +1002,12 @@ function applyPlan(p) {
   while (p.q.length < 2 && tries++ < 5) {
     const early = p.fac + p.mn + queued('fac') + queued('mine') < 4;
     const mf = nextMF();
-    const wantScan = pl.scan > (p.sc || 1) && !queued('scan') && ok(P, { s: SCN[pl.scan].req || 0 });
+    const wantScan = pl.scan && bestScanner(P) > (p.sc || 1) && !queued('scan');
     const defs = p.def + queued('def');
     const wantDef = defs < (pl.defs || 0) && defs < room;
     const wantGuard = guardsHere + guardsQueued() < pl.guards;
     if (mf && early) q(p, mf);
-    else if (wantScan) q(p, 'scan', pl.scan);
+    else if (wantScan) q(p, 'scan', bestScanner(P));
     else if (wantDef) q(p, 'def');
     else if (wantGuard) q(p, 'ship', guardDesign);
     else if (mf) q(p, mf);

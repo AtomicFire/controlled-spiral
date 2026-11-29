@@ -55,8 +55,9 @@ function fight(fl, p, label, pid, pos) {
         const n = f.sh[d];
         if (n <= 0) continue;
         const t = ds(P, P.ds[d]);
+        const start = Math.max(1, t.hp * n - dmgOf(f, d)); // damaged ships start weaker
         s.groups.push({
-          f, d, name: P.ds[d].n, n0: n, hp0: t.hp * n, hp: t.hp * n, ev: evasion(t, f),
+          f, d, name: P.ds[d].n, n0: n, per: t.hp, hp0: start, hp: start, ev: evasion(t, f),
           b: t.b * n, mi: t.mi * n, ra: t.ra * n, sh: t.sh * n, jm: t.jm * n,
         });
       }
@@ -119,7 +120,7 @@ function fight(fl, p, label, pid, pos) {
     hits.forEach((d, g) => (g.hp = Math.max(0, g.hp - d)));
   }
 
-  // Apply losses: each group keeps ships in proportion to the armor it has left. The record's
+  // Apply losses: each group keeps as many ships as its remaining armor covers. The record's
   // turn (t) is the turn whose report it appears in.
   const rec = { id: (G.bid = (G.bid || 0) + 1), t: G.turn + 1, label, pid, x: pos.x, y: pos.y, planet: p ? p.id : null, sides: [] };
   sides.forEach(s => {
@@ -127,13 +128,21 @@ function fight(fl, p, label, pid, pos) {
     const lost = {};
     const left = {};
     s.groups.forEach(g => {
-      const nn = g.hp0 > 0 ? Math.min(g.n0, Math.floor((g.n0 * g.hp) / g.hp0 + R())) : g.n0;
+      // Ships are lost only when their armor is gone: the survivors share the remaining armor
+      // (so they carry the damage). Defenses use their own armor per installation too.
+      const per = g.def ? g.hp0 / g.n0 : g.per;
+      const nn = g.hp0 > 0 ? Math.min(g.n0, Math.max(0, Math.ceil(g.hp / per - 0.01))) : g.n0;
       const nm = g.def ? g.name + ' (defense)' : g.name;
       before[nm] = (before[nm] || 0) + g.n0;
       lost[nm] = (lost[nm] || 0) + g.n0 - nn;
       left[nm] = (left[nm] || 0) + nn;
       if (g.def) p.def = nn;
-      else g.f.sh[g.d] = nn;
+      else {
+        // Survivors keep the damage they've taken (up to 90% of their armor) until repaired.
+        g.f.sh[g.d] = nn;
+        g.f.dmg = g.f.dmg || {};
+        g.f.dmg[g.d] = nn ? Math.min(0.9 * nn * g.per, Math.max(0, nn * g.per - g.hp)) : 0;
+      }
     });
 
     const side = {
@@ -168,6 +177,10 @@ function fight(fl, p, label, pid, pos) {
   G.bat.length = Math.min(G.bat.length, 40);
   const fid = you ? you.fids.find(id => G.fl.some(f => f.id == id)) : null;
   evt('combat', battleBrief(rec), pid, fid, rec.id);
+  const bomber = rec.sides.find(s => s.bomb);
+  if (p && p.o == 0 && bomber) {
+    evt('alert', `${NAMEP[bomber.o]} is bombarding ${p.n}: population ${Math.round(rec.sides.find(s => s.pl).pl.pop0)}k → ${Math.round(p.pop)}k. Send warships to drive them off.`, p.id, null, rec.id);
+  }
   if (p) abandonIfEmpty(p);
 }
 

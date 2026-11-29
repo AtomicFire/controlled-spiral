@@ -23,8 +23,7 @@ function aiDesign(o) {
   while (s.length < n) s.push(arm);
   const key = h + ':' + s.join(',');
   if (P.ds.some(d => d.key == key)) return;
-  const mk = P.ds.filter(d => d.key).length + 1;
-  P.ds.push({ n: `${HULLS[h].n} Mk ${mk}`, h, s, key });
+  P.ds.push({ n: className(P), h, s, key });
   P.war = [...P.war, P.ds.length - 1].slice(-2); // build the two newest warship designs
 }
 
@@ -35,17 +34,17 @@ function aiPlay(o) {
   const targeted = p => G.fl.some(g => g.o == o && g.dest == p.id);
 
   // Pick a new research field every 10 turns; refresh warship designs every 8.
-  if (G.turn % 10 == 1) P.fld = 'wpaesc'[rr(0, 6)];
+  if (G.turn % 10 == 1) P.fld = 'wpaescl'[rr(0, 7)];
   if (G.turn % 8 == 0) aiDesign(o);
 
   // New warship designs as Electronic warfare tech allows: jamming frigates, then cloaked raiders.
-  const addWarship = (n, h, s) => {
-    if (P.ds.some(d => d.n == n)) return;
-    P.ds.push({ n, h, s });
+  const addWarship = (key, h, s) => {
+    if (P.ds.some(d => d.key == key)) return;
+    P.ds.push({ n: className(P), h, s, key });
     P.war.push(P.ds.length - 1);
   };
-  if (P.t.c >= 1) addWarship('Jammer frigate', 1, ['eng', 'beam', 'jam', 'arm', 'arm']);
-  if (P.t.c >= 2) addWarship('Raider', 1, ['eng', 'beam', 'beam', 'cloak', 'arm']);
+  if (P.t.c >= 1) addWarship('jammer', 1, ['eng', 'beam', 'jam', 'arm', 'arm']);
+  if (P.t.c >= 2) addWarship('raider', 1, ['eng', 'beam', 'beam', 'cloak', 'arm']);
 
   // What it still needs to explore: worlds it has never surveyed.
   const unsurveyed = G.pl.filter(p => !(known(p) && known(p).h >= 2));
@@ -85,8 +84,9 @@ function aiPlay(o) {
         // Colony fleet: settle or invade where it is, else head for a besieged enemy world it
         // can take, or the nearest known good world.
         if (f.at != null && from.o < 0 && hab(o, from) > 0) return colonize(f);
-        if (f.at != null && from.o >= 0 && from.o != o && !invadeProblem(f) && s.col > from.pop * INVADE_RATIO) return invade(f);
-        const t = nearest(sieges.filter(p => s.col > p.pop * INVADE_RATIO)) || nearest(goodTargets.filter(p => !targeted(p)));
+        const canTake = p => groundForecast(s.col, p.pop, p.def).win;
+        if (f.at != null && from.o >= 0 && from.o != o && !invadeProblem(f) && canTake(from)) return invade(f);
+        const t = nearest(sieges.filter(canTake)) || nearest(goodTargets.filter(p => !targeted(p)));
         if (t && t.id != f.at) f.dest = t.id;
       } else if (s.atk > 0) {
         // Warfleet at a rival world whose defenses are gone: bombard the population, but stop
