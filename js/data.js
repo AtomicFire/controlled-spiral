@@ -1,43 +1,97 @@
-// Game data: hulls, parts, scanners, races, names and other constants.
-// Costs are always [industry, iron, boron, germanium].
+// Game data: resources, hulls, parts, scanners, races, defenses and other constants.
+// Costs are always [goods, transition metals, noble metals, light elements].
 
 const $ = s => document.querySelector(s);
 const R = Math.random;
 const rr = (a, b) => a + Math.floor(R() * (b - a)); // random integer in [a, b)
 
-// Hulls: n = name, s = slots, c = cost, hp = base armor. Mass (m) is added below.
-const HULLS = [
-  { n: 'Scout', s: 2, c: [3, 2, 0, 1], hp: 15 },
-  { n: 'Frigate', s: 4, c: [8, 6, 2, 2], hp: 40 },
-  { n: 'Cruiser', s: 6, c: [15, 12, 5, 4], hp: 90 },
-  { n: 'Colony hull', s: 3, c: [10, 4, 0, 6], hp: 25 },
-];
-HULLS.forEach((h, i) => (h.m = [10, 30, 70, 25][i]));
+// Resources. Goods are made each turn by population and factories (and factories refine surplus
+// minerals into more goods); the three minerals are mined into each world's stockpile.
+const RES = ['Manufactured goods', 'Transition metals', 'Noble metals', 'Light elements'];
+const RES_SHORT = ['goods', 'transition', 'noble', 'light'];
+const MINERALS = 'transition/noble/light';
 
-// Ship parts. req = minimum tech levels needed (w/p/a/e/s, see FLD).
+// Refining: each factory turns up to REFINE_PER_FAC minerals a turn into REFINE_GOODS goods each,
+// taken only from stockpiles above REFINE_RESERVE (so construction isn't starved).
+const REFINE_PER_FAC = 0.4;
+const REFINE_GOODS = 1.5;
+const REFINE_RESERVE = 50;
+
+// Hulls: n = name, s = slots, c = cost, hp = base armor, m = mass, req = tech needed.
+// The colony hull is sturdy (armor x1.5) but a poor gun platform (weapons x0.5).
+const HULLS = [
+  { n: 'Scout', s: 3, c: [5, 1, 0, 1], hp: 15, m: 10 },
+  { n: 'Frigate', s: 5, c: [12, 3, 1, 1], hp: 40, m: 30 },
+  { n: 'Cruiser', s: 7, c: [22, 6, 2, 2], hp: 90, m: 70 },
+  { n: 'Colony hull', s: 4, c: [14, 2, 0, 3], hp: 25, m: 25, armorX: 1.5, weaponX: 0.5 },
+  { n: 'Battleship', s: 10, c: [40, 10, 4, 4], hp: 200, m: 140, req: { a: 4 } },
+  { n: 'Dreadnought', s: 13, c: [70, 16, 8, 8], hp: 380, m: 230, req: { a: 7, p: 5 } },
+];
+
+// Ship parts. m = mass; req = tech needed (see FLD); ic = icon colour; cat = icon placement
+// (eng near the tail, wpn near the nose, the rest in the middle). Stats:
+//   th = engine thrust; dmg + kind = weapon damage ('b' beam, 'mi' missile, 'ra' railgun-type:
+//   shields blunt beams, jammers blunt missiles, railgun-types ignore both); hp = armor;
+//   sh = shield strength; jm = jammer strength; ck = cloak strength; col = colonists (k);
+//   ns = scanner strength.
 const PARTS = {
   none: { n: 'Empty', c: [0, 0, 0, 0] },
-  eng: { n: 'Engine (thrust 40, mass 5)', c: [2, 1, 0, 0] },
-  ion: { n: 'Ion drive (thrust 100, mass 8)', c: [6, 2, 0, 2], req: { p: 2 } },
-  beam: { n: 'Beam (10 dmg)', c: [3, 0, 1, 0] },
-  mis: { n: 'Missile (14 dmg)', c: [4, 0, 3, 0], req: { w: 1 } },
-  rail: { n: 'Railgun (22 dmg)', c: [8, 3, 4, 2], req: { w: 3 } },
-  arm: { n: 'Armor (+25 hp)', c: [2, 2, 0, 0] },
-  shd: { n: 'Shield (-10% beam dmg)', c: [4, 0, 0, 3], req: { a: 2 } },
-  jam: { n: 'Jammer (-12% missile dmg, hides fleet details, but noisy)', c: [4, 0, 0, 4], req: { c: 1 } },
-  cloak: { n: 'Cloak (stealth, mass 3)', c: [3, 0, 1, 3], req: { c: 2 } },
-  col: { n: 'Colonists (25k)', c: [4, 1, 0, 2] },
-  scan: { n: 'Scanner (stacks range, mass 2)', c: [2, 0, 0, 1] },
+  eng: { n: 'Engine', th: 40, m: 5, c: [3, 1, 0, 0], ic: '#f6ad55', cat: 'eng' },
+  ion: { n: 'Ion drive', th: 100, m: 8, c: [8, 1, 0, 1], req: { p: 2 }, ic: '#fc6f8f', cat: 'eng' },
+  fus: { n: 'Fusion drive', th: 180, m: 10, c: [14, 2, 1, 1], req: { p: 4 }, ic: '#ff7675', cat: 'eng' },
+  warp: { n: 'Warp drive', th: 300, m: 12, c: [24, 2, 2, 2], req: { p: 7 }, ic: '#fd79a8', cat: 'eng' },
+  beam: { n: 'Beam', dmg: 10, kind: 'b', m: 4, c: [4, 0, 1, 0], ic: '#e5604d', cat: 'wpn' },
+  mis: { n: 'Missile', dmg: 14, kind: 'mi', m: 4, c: [6, 0, 1, 0], req: { w: 1 }, ic: '#ff9f43', cat: 'wpn' },
+  rail: { n: 'Railgun', dmg: 22, kind: 'ra', m: 9, c: [12, 2, 1, 1], req: { w: 3 }, ic: '#d63031', cat: 'wpn' },
+  las: { n: 'Heavy laser', dmg: 34, kind: 'b', m: 6, c: [16, 1, 2, 1], req: { w: 5 }, ic: '#ff4757', cat: 'wpn' },
+  tor: { n: 'Torpedo', dmg: 46, kind: 'mi', m: 7, c: [20, 1, 2, 1], req: { w: 6 }, ic: '#ffa502', cat: 'wpn' },
+  plas: { n: 'Plasma cannon', dmg: 60, kind: 'ra', m: 11, c: [30, 3, 3, 2], req: { w: 8 }, ic: '#c0392b', cat: 'wpn' },
+  arm: { n: 'Armor', hp: 25, m: 8, c: [3, 1, 0, 0], ic: '#b2bec3' },
+  tri: { n: 'Tritanium armor', hp: 55, m: 9, c: [8, 2, 0, 0], req: { a: 3 }, ic: '#dfe6e9' },
+  neu: { n: 'Neutronium armor', hp: 110, m: 11, c: [18, 3, 1, 1], req: { a: 6 }, ic: '#ffffff' },
+  shd: { n: 'Shield', sh: 1, hp: 10, m: 5, c: [6, 0, 0, 1], req: { a: 2 }, ic: '#74b9ff' },
+  dfl: { n: 'Deflector', sh: 2, hp: 20, m: 6, c: [14, 0, 1, 1], req: { a: 5 }, ic: '#0984e3' },
+  jam: { n: 'Jammer', jm: 1, m: 3, c: [6, 0, 0, 1], req: { c: 1 }, ic: '#a29bfe' },
+  jam2: { n: 'Blackout jammer', jm: 2, m: 4, c: [14, 0, 1, 1], req: { c: 4 }, ic: '#6c5ce7' },
+  cloak: { n: 'Cloak', ck: 1, m: 3, c: [5, 0, 1, 1], req: { c: 2 }, ic: '#e84393' },
+  cloak2: { n: 'Phase cloak', ck: 2, m: 4, c: [14, 0, 1, 2], req: { c: 5 }, ic: '#b53471' },
+  col: { n: 'Colonists', col: 25, m: 6, c: [6, 1, 0, 1], ic: '#58d68d' },
+  hab: { n: 'Habitat module', col: 50, m: 10, c: [12, 1, 0, 2], req: { e: 3 }, ic: '#2ecc71' },
+  scan: { n: 'Scanner', ns: 1, m: 2, c: [3, 0, 0, 1], ic: '#4fd1c5' },
+  scan2: { n: 'Advanced scanner', ns: 2, m: 3, c: [8, 0, 0, 1], req: { s: 4 }, ic: '#00cec9' },
 };
 
-// Part masses, engine thrust, and the "full detail" fraction of each planetary scanner level.
-const PM = { eng: 5, ion: 8, beam: 4, mis: 4, rail: 9, arm: 8, shd: 5, jam: 3, cloak: 3, col: 6, scan: 2 };
-const TH = { eng: 40, ion: 100 };
-const SF = [0, 0.4, 0.5, 1, 1];
+// What a part does, e.g. "Railgun (22 dmg, ignores shields and jammers, mass 9)".
+function partLabel(k) {
+  const x = PARTS[k];
+  if (k == 'none') return x.n;
+  const bits = [];
+  if (x.th) bits.push('thrust ' + x.th);
+  if (x.dmg) bits.push(x.dmg + ' dmg' + { b: ', blunted by shields', mi: ', blunted by jammers', ra: ', ignores shields and jammers' }[x.kind]);
+  if (x.sh) bits.push(`beams -${10 * x.sh}%`);
+  if (x.hp) bits.push('+' + x.hp + ' armor');
+  if (x.jm) bits.push(`missiles -${12 * x.jm}%, hides details, noisy`);
+  if (x.ck) bits.push('stealth' + (x.ck > 1 ? ' x' + x.ck : ''));
+  if (x.col) bits.push(x.col + 'k colonists');
+  if (x.ns) bits.push('scan range' + (x.ns > 1 ? ' x' + x.ns : ''));
+  bits.push('mass ' + x.m);
+  return `${x.n} (${bits.join(', ')})`;
+}
 
-const KEY =
-  '<span class=mu>Key: </span><span class=r0>industry</span>/<span class=r1>iron</span>/' +
-  '<span class=r2>boron</span>/<span class=r3>germanium</span>';
+// Planetary scanners by level (index 0 unused). r = range in ly, req = Scanners tech needed,
+// fr = the share of the range that gives full detail (the rest shows presence only).
+const SCN = [
+  0,
+  { n: 'Basic', r: 90, c: [0, 0, 0, 0], fr: 0.4 },
+  { n: 'Long-range', r: 150, c: [26, 0, 0, 2], req: 1, fr: 0.45 },
+  { n: 'Deep-space', r: 240, c: [50, 0, 1, 4], req: 3, fr: 0.5 },
+  { n: 'Penetrating', r: 330, c: [85, 0, 2, 8], req: 5, fr: 0.55 },
+  { n: 'Hyper-wave', r: 430, c: [120, 0, 3, 10], req: 7, fr: 0.6 },
+];
+// Fleet scanners: full detail within this share of their range (+ per Scanners level, capped).
+const FLEET_DETAIL = 0.4;
+const FLEET_DETAIL_PER_TECH = 0.04;
+const FLEET_DETAIL_MAX = 0.7;
 
 // 8x8 pixel silhouettes for each hull, used by icon() in ui.js.
 const SHAPES = [
@@ -45,49 +99,63 @@ const SHAPES = [
   ['..####..', '.######.', '########', '########', '########', '.######.', '..#..#..', '........'],
   ['...##...', '..####..', '.######.', '########', '########', '########', '##.##.##', '#......#'],
   ['..####..', '.######.', '########', '########', '########', '########', '.######.', '..####..'],
+  ['..####..', '.######.', '########', '########', '########', '########', '########', '##.##.##'],
+  ['.######.', '########', '########', '########', '########', '########', '########', '###..###'],
 ];
 
-// Icon colour for each part.
-const PCOL = {
-  eng: '#f6ad55', ion: '#fc6f8f', beam: '#e5604d', mis: '#ff9f43', rail: '#d63031',
-  arm: '#b2bec3', shd: '#74b9ff', jam: '#a29bfe', cloak: '#e84393', col: '#58d68d', scan: '#4fd1c5',
-};
-
-// Stealth and jamming tuning (see shipStealth / detFleet in state.js).
-const CLOAK_BASE = 0.3; // stealth per cloak module at Electronic warfare level 0...
+// Stealth and jamming tuning (see detFleet in state.js).
+const CLOAK_BASE = 0.3; // stealth per cloak strength at Electronic warfare level 0...
 const CLOAK_PER_TECH = 0.04; // ...plus this much per level
 const CLOAK_MAX = 0.85; // a ship's stealth can't exceed this
 const CLOAK_SCAN_COUNTER = 0.05; // each of the viewer's Scanners levels cuts enemy stealth by this
-const NOISE_PER_JAMMER = 0.25; // average jammers per ship x this = how much closer you must be to identify
+const NOISE_PER_JAMMER = 0.25; // average jammer strength per ship x this = how much closer you must be to identify
 const NOISE_MAX = 0.8;
 const NOISE_RANGE = 120; // jamming fleets are heard this far (ly) from any of your worlds or fleets...
-const NOISE_RANGE_PER_JAMMER = 60; // ...plus this x sqrt(total jammers), scanners or not
+const NOISE_RANGE_PER_JAMMER = 60; // ...plus this x sqrt(total jammer strength), scanners or not
 
-// Planetary scanners by level (index 0 unused). r = range in ly, req = Scanners tech needed.
-const SCN = [
-  0,
-  { n: 'Basic', r: 90, c: [0, 0, 0, 0] },
-  { n: 'Long-range', r: 150, c: [20, 0, 0, 5], req: 1 },
-  { n: 'Deep-space', r: 240, c: [40, 0, 0, 10], req: 3 },
-  { n: 'Penetrating', r: 330, c: [70, 0, 5, 20], req: 5 },
-];
+// Evasion: the share of incoming fire a ship dodges. Small ships dodge more (EVADE_K / sqrt(mass));
+// jammers and cloaks add to it, and so does scanning passively or carrying no weapons. Big ships also draw more fire.
+const EVADE_K = 1.6;
+const EVADE_PER_JAMMER = 0.04;
+const EVADE_PER_STEALTH = 0.25;
+const EVADE_PASSIVE = 0.05;
+const EVADE_UNARMED = 0.15; // unarmed ships only try to get away
+const EVADE_MAX = 0.75;
+
+// Planetary assaults. Fleets attack ships and defenses; the population only suffers collateral
+// damage, unless a fleet is ordered to bombard it. Bombarding while defenders remain diverts
+// some fire from them, and the defenders fight harder to protect their people.
+const COLLATERAL_POP = 0.08; // share of population lost when all defenders are destroyed
+const BOMB_SPLIT = 0.4; // share of a bombarding fleet's fire aimed at the population while defenders remain
+const BOMB_DEFENDER_BONUS = 1.15; // defenders' attack while their population is being bombarded
+const BOMB_KILL = 0.1; // population (k) killed per point of bombardment damage
+// Invasion: colonists land only once a world has no defenses and no armed ships; they win if
+// they outnumber INVADE_RATIO x the defending population.
+const INVADE_RATIO = 0.83;
 
 // Races. Any trait left out takes the value in RACE_DEFAULTS:
 //   rate = population growth, econ = resources, atk = weapon damage, mine = mineral output,
 //   spd = ship speed, cloak = extra stealth per ship, scanR = planetary scanner range,
 //   def = defense strength, tol = habitability penalty (lower = more worlds suit you),
-//   t0 = starting tech levels, startDef = defenses on the homeworld at the start.
-const RACE_DEFAULTS = { rate: 0.13, econ: 1, atk: 1, mine: 1, spd: 1, cloak: 0, scanR: 1, def: 1, tol: 1, t0: {}, startDef: 0 };
+//   t0 = starting tech levels, startDef = defenses on the homeworld at the start,
+//   pop0 = starting population (k), homeHab = homeworld habitability (%), colShips = colony ships at the start.
+const RACE_DEFAULTS = {
+  rate: 0.13, econ: 1, atk: 1, mine: 1, spd: 1, cloak: 0, scanR: 1, def: 1, tol: 1, t0: {}, startDef: 2, pop0: 250, homeHab: 100, colShips: 1,
+};
 const RACES = [
   { n: 'Hyper Expander', rate: 0.2, note: 'Population grows much faster.' },
   { n: 'War Monger', rate: 0.1, atk: 1.25, t0: { w: 1 }, note: 'Weapons hit 25% harder; starts at Weapons 1. Slower growth.' },
-  { n: 'Jack of All Trades', econ: 1.15, note: '15% more resources from every world.' },
+  { n: 'Jack of All Trades', econ: 1.15, note: '15% more goods from every world.' },
   { n: 'Shadow Syndicate', cloak: 0.1, t0: { c: 2 }, note: 'Starts at Electronic warfare 2 (cloaks and jammers); every ship +10% stealth.' },
   { n: 'Far Seers', scanR: 1.25, t0: { s: 3 }, note: 'Starts at Scanners 3 (Deep-space scanners); planetary scanners reach 25% further.' },
   { n: 'Void Nomads', spd: 1.2, t0: { p: 2 }, note: 'Starts at Propulsion 2 (ion drives); ships 20% faster.' },
-  { n: 'Iron Bastion', def: 1.5, t0: { a: 2 }, startDef: 4, note: 'Starts at Armor 2 with 4 defenses; defenses 50% stronger.' },
+  { n: 'Iron Bastion', def: 1.5, t0: { a: 2 }, startDef: 6, note: 'Starts at Armor 2 with 6 defenses; defenses 50% stronger.' },
   { n: 'Deep Miners', mine: 1.4, note: 'Mines extract 40% more minerals.' },
   { n: 'Adaptives', tol: 0.5, rate: 0.1, note: 'Habitability penalties halved, so many more worlds suit you. Slower growth.' },
+  {
+    n: 'Survivors', atk: 1.1, pop0: 120, homeHab: 45, colShips: 2,
+    note: 'Start on a harsh world (45% habitable) with only 120k people, but with 2 colony ships; weapons hit 10% harder.',
+  },
 ].map(r => ({ ...RACE_DEFAULTS, ...r }));
 
 // Planetary defenses. A world's defenses all use the best type your tech allows, so they
@@ -97,23 +165,33 @@ const DEFS = [
   { n: 'Missile silo', req: { w: 2 }, atk: 10, hp: 35 },
   { n: 'Shielded battery', req: { w: 3, a: 2 }, atk: 14, hp: 60 },
   { n: 'Plasma fortress', req: { w: 5, a: 4 }, atk: 24, hp: 90 },
+  { n: 'Graviton citadel', req: { w: 7, a: 6 }, atk: 36, hp: 140 },
+  { n: 'Nova bastion', req: { w: 9, a: 8 }, atk: 50, hp: 200 },
 ];
-const DEF_COST = [10, 4, 2, 1];
+const DEF_COST = [14, 2, 1, 1];
+const FAC_COST = [8, 1, 0, 0];
+const MINE_COST = [5, 0, 0, 0];
 
 // Research field descriptions, shown on the Research tab.
 const FLD_INFO = {
-  w: 'Weapon damage +12% per level, for ships and defenses. Unlocks missiles, railguns and stronger defenses.',
-  p: 'Engine thrust +10% per level, so ships are faster. Unlocks the ion drive.',
-  a: 'Ship and defense armor +12% per level. Unlocks shields and tougher defenses.',
-  e: 'Resource output +8% per level on every world.',
-  s: 'Planetary scanner range +5% and fleet scanner range +25 ly per level, and each level cuts enemy stealth by 5%. Unlocks better planetary scanners; from level 3, fleets with scanners survey worlds from a distance.',
-  c: 'Cloak modules give +4% more stealth per level. Unlocks jammers (level 1) and cloaks (level 2).',
+  w: 'Weapon damage +12% per level, for ships and defenses. Unlocks missiles, railguns, heavy lasers, torpedoes, plasma cannons and stronger defenses.',
+  p: 'Engine thrust +10% per level, so ships are faster. Unlocks ion, fusion and warp drives, and (with Armor) the Dreadnought hull.',
+  a: 'Ship and defense armor +12% per level. Unlocks better armor, shields and deflectors, tougher defenses, and the Battleship and Dreadnought hulls.',
+  e: 'Goods output +8% per level on every world. Unlocks the Habitat module (50k colonists).',
+  s: 'Planetary scanner range +5% and fleet scanner range +25 ly per level; each level cuts enemy stealth by 5% and widens fleet scanners’ full-detail zone. Unlocks better scanners; from level 3, fleets with scanners survey worlds from a distance.',
+  c: 'Cloaks give +4% more stealth per level. Unlocks jammers (1), cloaks (2), blackout jammers (4) and phase cloaks (5).',
 };
 
 // Fleet scanner modes. Passive scanning sees less far but doesn't give the fleet away;
 // active scanning sees further but makes the fleet easier for enemies to spot.
 const PASSIVE_SCAN = 0.6; // passive range = this x active range
 const ACTIVE_EXPOSURE = 1.5; // enemies spot an actively scanning fleet from this much further
+
+// Intelligence: each turn, every enemy world or fleet you can see has a chance to give away one
+// fact. The chance depends on the best scanner in range, falling off with distance.
+const INTEL_PLANET = 0.08; // from a planetary scanner
+const INTEL_ACTIVE = 0.25; // from a fleet scanning actively
+const INTEL_PASSIVE = 0.1; // from a fleet scanning passively
 
 // Scrapping returns this share of a ship's cost to the world that dismantles it.
 const SCRAP_RETURN = 0.8;

@@ -23,9 +23,9 @@ const log = m => {
 };
 
 // Record a turn-report event: k = kind (see EVK in ui.js), t = text (may contain HTML),
-// pid = related planet id, fid = related fleet id (each gets a "View" button).
-const evt = (k, t, pid, fid) => {
-  G.ev.push({ k, t, pid, fid });
+// pid = related planet id, fid = related fleet id, bid = battle id (each gets a button).
+const evt = (k, t, pid, fid, bid) => {
+  G.ev.push({ k, t, pid, fid, bid });
   log(t);
 };
 
@@ -55,11 +55,24 @@ const hab = (o, p) => {
 const slots = p => Math.floor(p.pop / 10); // max factories, mines, and defenses
 const cap = p => hab(p.o, p) * 10; // max population
 
-// Resources produced per turn.
-const res = p => {
+// Refining: factories turn surplus minerals (above REFINE_RESERVE of a kind) into goods.
+// Returns the goods made and the minerals used, [transition, noble, light]. s = stockpile.
+function refine(p, s = p.s) {
+  const spare = s.map(v => Math.max(0, v - REFINE_RESERVE));
+  const tot = spare.reduce((a, b) => a + b, 0);
+  const units = Math.min(tot, p.fac * REFINE_PER_FAC);
+  return { goods: units * REFINE_GOODS, take: spare.map(v => (tot ? (units * v) / tot : 0)) };
+}
+
+// Goods made per turn: from population and factories, plus refined minerals.
+const baseGoods = p => {
   const P = G.P[p.o];
-  return Math.floor((p.pop / 25 + p.fac * 0.8) * P.r.econ * (1 + 0.08 * P.t.e));
+  return (p.pop / 25 + p.fac * 0.8) * P.r.econ * (1 + 0.08 * P.t.e);
 };
+const res = p => Math.floor(baseGoods(p) + refine(p).goods);
+
+// Minerals mined per turn at world p, [transition, noble, light].
+const mined = p => p.c.map(c => (p.mn * c * G.P[p.o].r.mine) / 100);
 
 // Research cost to go from level l to l+1.
 const rc = l => Math.round(25 * Math.pow(l + 1, 1.5));
@@ -73,51 +86,56 @@ const defStr = P => {
 
 // ---------- Ships and fleets ----------
 
-// Stats of design d for player P.
+// Stats of design d for player P. Parts are summed from their stats in PARTS.
 function ds(P, d) {
   const H = HULLS[d.h];
-  const c = k => d.s.filter(x => x == k).length; // count of a part
+  const sum = k => d.s.reduce((a, x) => a + ((PARTS[x] || {})[k] || 0), 0);
   const cost = [...H.c];
   d.s.forEach(k => PARTS[k].c.forEach((v, i) => (cost[i] += v)));
 
-  const m = (1 + 0.12 * P.t.w) * P.r.atk; // weapon multiplier
-  const b = c('beam') * 10 * m;
-  const mi = c('mis') * 14 * m;
-  const ra = c('rail') * 22 * m;
-  const sh = c('shd');
-  const jm = c('jam');
+  const m = (1 + 0.12 * P.t.w) * P.r.atk * (H.weaponX || 1); // weapon multiplier
+  const dmg = kind => d.s.reduce((a, x) => a + (PARTS[x].kind == kind ? PARTS[x].dmg : 0), 0) * m;
+  const b = dmg('b');
+  const mi = dmg('mi');
+  const ra = dmg('ra');
+  const sh = sum('sh');
+  const jm = sum('jm');
+  const ns = sum('ns');
 
-  const mass = H.m + d.s.reduce((a, k) => a + (PM[k] || 0), 0);
-  const th = (c('eng') * TH.eng + c('ion') * TH.ion) * (1 + 0.1 * P.t.p);
-  const ns = c('scan');
+  const mass = H.m + sum('m');
+  const th = sum('th') * (1 + 0.1 * P.t.p);
+  // Stealth 0..CLOAK_MAX: the share of enemy scanner range this ship hides from.
+  const cloak = Math.min(CLOAK_MAX, sum('ck') * (CLOAK_BASE + CLOAK_PER_TECH * P.t.c) + P.r.cloak);
 
   return {
     cost,
     mass,
     th,
-    spd: Math.round(Math.min(160, 10 + 50 * Math.pow(th / mass, 0.75)) * P.r.spd),
+    spd: Math.round(Math.min(220, 10 + 50 * Math.pow(th / mass, 0.75)) * P.r.spd),
     b,
     mi,
     ra,
     atk: b + mi + ra,
     sh,
     jm,
-    hp: (H.hp + c('arm') * 25 + sh * 10) * (1 + 0.12 * P.t.a),
-    col: c('col') * 25,
+    hp: (H.hp + sum('hp')) * (1 + 0.12 * P.t.a) * (H.armorX || 1),
+    col: sum('col'),
     scan: ns ? Math.round((100 + 25 * P.t.s) * (1 + 0.6 * (ns - 1))) : 0,
     ns,
-    // Stealth 0..CLOAK_MAX: the share of enemy scanner range this ship hides from.
-    cloak: Math.min(CLOAK_MAX, c('cloak') * (CLOAK_BASE + CLOAK_PER_TECH * P.t.c) + P.r.cloak),
+    cloak,
+    // Evasion (before the fleet's scanner mode): small ships dodge more.
+    ev: Math.min(EVADE_MAX, EVADE_K / Math.sqrt(mass) + EVADE_PER_JAMMER * jm + EVADE_PER_STEALTH * cloak),
   };
 }
 
 // Combined stats of fleet f. Speed is that of the slowest ship; scan is the best.
-// Stealth is averaged by mass, so one big uncloaked ship gives the whole fleet away.
+// Stealth and evasion are averaged by mass, so one big ship gives the whole fleet away.
 // Noise (from jammers) is how much closer enemies must be to identify the fleet.
 function fs(f) {
   const P = G.P[f.o];
-  const s = { spd: 1e9, b: 0, mi: 0, ra: 0, atk: 0, hp: 0, col: 0, sh: 0, jm: 0, scan: 0, n: 0, mass: 0, cloak: 0 };
+  const s = { spd: 1e9, b: 0, mi: 0, ra: 0, atk: 0, hp: 0, col: 0, sh: 0, jm: 0, scan: 0, n: 0, mass: 0, cloak: 0, ev: 0 };
   let cloakMass = 0;
+  let evMass = 0;
   for (const d in f.sh) {
     const n = f.sh[d];
     if (n <= 0) continue;
@@ -128,20 +146,35 @@ function fs(f) {
     s.n += n;
     s.mass += t.mass * n;
     cloakMass += t.cloak * t.mass * n;
+    evMass += evasion(t, f) * t.mass * n;
   }
   s.cloak = s.mass ? cloakMass / s.mass : 0;
+  s.ev = s.mass ? evMass / s.mass : 0;
   s.noise = s.n ? Math.min(NOISE_MAX, (NOISE_PER_JAMMER * s.jm) / s.n) : 0;
   return s;
 }
+
+// Evasion of a ship with stats t in fleet f: passive scanning makes it a little harder to target,
+// and unarmed ships do nothing but dodge.
+const evasion = (t, f) =>
+  Math.min(EVADE_MAX, t.ev + (f && f.scan != 'active' ? EVADE_PASSIVE : 0) + (t.atk == 0 ? EVADE_UNARMED : 0));
 
 // How far fleet f's scanners see: fleets without a scanner module still see 55 ly.
 // Passive scanning cuts the range (but keeps the fleet harder to spot).
 const fleetScan = f => (fs(f).scan || 55) * (f.scan == 'active' ? 1 : PASSIVE_SCAN);
 
-// New fleets scan actively if they're scouts (a scanner module and no weapons), else passively.
-function defaultScanMode(o, sh) {
-  const P = G.P[o];
-  return Object.keys(sh).some(d => P.ds[d].s.includes('scan') && ds(P, P.ds[d]).atk == 0) ? 'active' : 'passive';
+// The share of a fleet scanner's range that gives full detail, for player P.
+const detailShare = P => Math.min(FLEET_DETAIL_MAX, FLEET_DETAIL + FLEET_DETAIL_PER_TECH * P.t.s);
+
+// New fleets scan passively; auto-scouting switches a fleet to active (see setAuto).
+const defaultScanMode = () => 'passive';
+
+// Turn auto-scouting on (from world id `from`) or off (null). Auto-scouts scan actively.
+function setAuto(f, from) {
+  const was = f.auto != null;
+  f.auto = from;
+  if (from != null) f.scan = 'active';
+  else if (was) f.scan = 'passive';
 }
 
 // Where fleet f is heading: an enemy fleet it's intercepting (f.tgt = fleet id), a planet
@@ -216,7 +249,7 @@ function splitFleet(f, counts) {
   return g;
 }
 
-// What scrapping fleet f returns: SCRAP_RETURN of its ships' cost, [industry, iron, boron, germanium].
+// What scrapping fleet f returns: SCRAP_RETURN of its ships' cost, [goods, transition, noble, light].
 function scrapValue(f) {
   const P = G.P[f.o];
   const v = [0, 0, 0, 0];
@@ -251,8 +284,8 @@ function tidy() {
 function q(p, t, d) {
   const P = G.P[p.o];
   let item;
-  if (t == 'fac') item = { t, l: 'Factory', rem: [8, 0, 0, 0] };
-  else if (t == 'mine') item = { t, l: 'Mine', rem: [5, 0, 0, 0] };
+  if (t == 'fac') item = { t, l: 'Factory', rem: [...FAC_COST] };
+  else if (t == 'mine') item = { t, l: 'Mine', rem: [...MINE_COST] };
   else if (t == 'def') item = { t, l: 'Defense', rem: [...DEF_COST] };
   else if (t == 'scan') item = { t, lv: d, l: 'Scanner: ' + SCN[d].n, rem: [...SCN[d].c] };
   else item = { t, d, l: P.ds[d].n, rem: [...ds(P, P.ds[d]).cost] };
@@ -263,7 +296,8 @@ function q(p, t, d) {
 // readable names. Used to spot what a research breakthrough just unlocked.
 function unlocked(P) {
   return [
-    ...Object.values(PARTS).filter(x => x.req && ok(P, x.req)).map(x => x.n.split(' (')[0] + ' (ship part)'),
+    ...HULLS.filter(H => H.req && ok(P, H.req)).map(H => H.n + ' (hull)'),
+    ...Object.values(PARTS).filter(x => x.req && ok(P, x.req)).map(x => x.n + ' (ship part)'),
     ...SCN.filter((S, i) => i > 1 && ok(P, { s: S.req })).map(S => S.n + ' scanner'),
     ...DEFS.filter((D, i) => i > 0 && ok(P, D.req)).map(D => D.n + ' (defense)'),
     ...(P.t.s >= 3 ? ['Distant surveys by fleet scanners'] : []),
@@ -277,8 +311,9 @@ function unlocksAt(k, lv) {
     return rest.length ? ' (also needs ' + reqt(Object.fromEntries(rest)) + ')' : '';
   };
   const out = [];
+  HULLS.forEach(H => H.req && H.req[k] == lv && out.push(H.n + ' hull' + other(H.req)));
   Object.values(PARTS).forEach(x => {
-    if (x.req && x.req[k] == lv) out.push(x.n.split(' (')[0] + ' ship part' + other(x.req));
+    if (x.req && x.req[k] == lv) out.push(x.n + ' ship part' + other(x.req));
   });
   if (k == 's') SCN.forEach((S, i) => i > 1 && S.req == lv && out.push(S.n + ' scanner'));
   DEFS.forEach(D => D.req[k] == lv && out.push(D.n + ' defense' + other(D.req)));
@@ -349,6 +384,12 @@ function newGame(ri) {
     sw: {}, // enemy worlds already seen
     sf: {}, // enemy fleets already seen
     fc: {}, // fleets named after each world so far, by planet id
+    bat: [], // recent battles you took part in or saw (see fight in combat.js)
+    bview: null, // id of the battle whose summary is open
+    pi: {}, // intelligence on enemy worlds, by planet id: {fact: {v, t}}
+    fi: {}, // intelligence on enemy fleets, by fleet id: {fact: {v, t}}
+    rt: { 1: {}, 2: {} }, // rivals' tech levels you've learned: {field: {v, t}}
+    rd: { 1: {}, 2: {} }, // rivals' ship designs you've learned: {name: {v, t}}
     sub: {}, // selected sub-tab of each tab
     repShow: { automove: false }, // report filters (kinds not listed are shown)
     rp: false,
@@ -390,7 +431,7 @@ function newGame(ri) {
         fac: 0,
         mn: 0,
         def: 0, // defenses
-        credit: 0, // industry from scrapped ships, spent on next turn's production
+        credit: 0, // goods from scrapped ships, spent on next turn's production
         sc: 1, // scanner level
         q: [], // production queue
         k: null, // what you know about it
@@ -399,7 +440,8 @@ function newGame(ri) {
   }
 
   // Homeworlds: yours on a random outer star (not in the crowded core), then each next one as
-  // far as possible from the others. Each starts with a scout fleet and a colony ship fleet.
+  // far as possible from the others. Each starts with a scout fleet and colony ship fleets.
+  // A race with homeHab < 100 starts on a world that suits it only that well.
   const outer = G.pl.filter(p => Math.hypot((p.x - GW / 2) / GW, (p.y - GH / 2) / GH) > 0.3);
   const hs = [outer[rr(0, outer.length)]];
   for (let i = 1; i < 3; i++) {
@@ -411,12 +453,17 @@ function newGame(ri) {
   }
   hs.forEach((p, i) => {
     const P = G.P[i];
+    // Habitability penalty split between temperature and gravity, pushed away from the edges.
+    const off = Math.round((100 - P.r.homeHab) / P.r.tol);
+    const dt = Math.ceil(off / 2);
+    const shift = (v, d) => (v + d <= 100 ? v + d : v - d);
     Object.assign(p, {
-      o: i, pop: 250, fac: 10, mn: 10, def: P.r.startDef, temp: P.temp, grav: P.grav, s: [60, 60, 60],
+      o: i, pop: P.r.pop0, fac: 10, mn: 10, def: P.r.startDef,
+      temp: shift(P.temp, dt), grav: shift(P.grav, off - dt), s: [60, 60, 60],
     });
     p.c = p.c.map(v => Math.max(v, 60));
     const f = addFleet(i, p.id, { 0: 1 });
-    addFleet(i, p.id, { 1: 1 }, true);
+    for (let c = 0; c < P.r.colShips; c++) addFleet(i, p.id, { 1: 1 }, true);
     if (i == 0) {
       G.home = p.id; // your homeworld (its name is highlighted on the map)
       G.sel = p.id;
@@ -435,44 +482,58 @@ function newGame(ri) {
 
 // ---------- Scanning and fog of war ----------
 // Every player, AI included, sees only what its own worlds' and fleets' scanners show.
+// Scanners show presence out to their full range, but full detail only within part of it
+// (fr), and intelligence chances fall off with distance.
+
+// Every scanner player o has: position, range r, full-detail share fr, and intel chance per turn.
+function scanners(o) {
+  const out = [];
+  G.pl.forEach(p => {
+    if (p.o == o) out.push({ x: p.x, y: p.y, r: psr(p), fr: SCN[p.sc || 1].fr, intel: INTEL_PLANET });
+  });
+  const fr = detailShare(G.P[o]);
+  G.fl.forEach(f => {
+    if (f.o == o) out.push({ x: f.x, y: f.y, r: fleetScan(f), fr, intel: f.scan == 'active' ? INTEL_ACTIVE : INTEL_PASSIVE });
+  });
+  return out;
+}
 
 // How well player o can see point (x, y): 0 = not at all, 1 = presence only, 2 = full detail.
-function detAt(o, x, y) {
+function detAt(o, x, y, src = scanners(o)) {
   let d = 0;
-  const t = (r, dd, fr) => {
-    if (dd <= r) d = Math.max(d, dd <= r * fr ? 2 : 1);
-  };
-  G.pl.forEach(p => {
-    if (p.o == o) t(psr(p), Math.hypot(p.x - x, p.y - y), SF[p.sc || 1]);
-  });
-  const fr = Math.min(1, 0.4 + 0.1 * G.P[o].t.s);
-  G.fl.forEach(f => {
-    if (f.o == o) t(fleetScan(f), Math.hypot(f.x - x, f.y - y), fr);
+  src.forEach(s => {
+    const dd = Math.hypot(s.x - x, s.y - y);
+    if (dd <= s.r) d = Math.max(d, dd <= s.r * s.fr ? 2 : 1);
   });
   return d;
 }
 const det = (x, y) => detAt(0, x, y);
 
+// How clearly player o sees point (x, y) in full detail: 1 = right on top of a scanner, falling
+// to 0 at the edge of the full-detail zone (and 0 outside it). Used for population estimates.
+function clarity(o, x, y, src = scanners(o)) {
+  let c = 0;
+  src.forEach(s => {
+    const dd = Math.hypot(s.x - x, s.y - y);
+    if (dd <= s.r * s.fr) c = Math.max(c, 1 - dd / (s.r * s.fr));
+  });
+  return c;
+}
+
 // How well player o (default you) can see fleet f: 0 = not at all, 1 = presence, 2 = full detail.
 // Cloaks shrink the range scanners see it from (the viewer's Scanners tech counters this);
 // scanning actively makes a fleet easier to spot. Jammers make it harder to identify (you must
 // be closer for full detail), but their noise gives it away to nearby worlds and fleets.
-function detFleet(f, o = 0) {
+function detFleet(f, o = 0, src) {
   if (f.o == o) return 2;
   const s = fs(f);
   const cloak = Math.max(0, s.cloak - CLOAK_SCAN_COUNTER * G.P[o].t.s);
   const expose = f.scan == 'active' ? ACTIVE_EXPOSURE : 1;
   let d = 0;
-  const look = (r, dd, fr) => {
-    const range = r * (1 - cloak) * expose;
-    if (dd <= range) d = Math.max(d, dd <= range * fr * (1 - s.noise) ? 2 : 1);
-  };
-  G.pl.forEach(p => {
-    if (p.o == o) look(psr(p), dist(p, f), SF[p.sc || 1]);
-  });
-  const fr = Math.min(1, 0.4 + 0.1 * G.P[o].t.s);
-  G.fl.forEach(g => {
-    if (g.o == o) look(fleetScan(g), dist(g, f), fr);
+  (src || scanners(o)).forEach(sc => {
+    const range = sc.r * (1 - cloak) * expose;
+    const dd = dist(sc, f);
+    if (dd <= range) d = Math.max(d, dd <= range * sc.fr * (1 - s.noise) ? 2 : 1);
   });
   if (!d && s.jm > 0) {
     const heard = NOISE_RANGE + NOISE_RANGE_PER_JAMMER * Math.sqrt(s.jm);
@@ -493,25 +554,30 @@ function surveyText(p) {
   const h = hab(0, p);
   return (
     `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, ` +
-    `minerals (iron/boron/germanium) ${cf(p.c, 1, Math.round)}`
+    `minerals (${MINERALS}) ${cf(p.c, 1, Math.round)}`
   );
 }
 
 // Can player o (default you) see planet p's habitability and minerals? Needs a fleet there,
-// or (Scanners 3+) a fleet scanner within half range, or a Deep-space+ planetary scanner in range.
+// or (Scanners 3+) a fleet scanner within half range, or a Deep-space+ planetary scanner's
+// full-detail zone.
 function habDet(p, o = 0) {
   const T = G.P[o].t.s;
   return (
     p.o == o ||
     G.fl.some(f => f.o == o && (f.at == p.id || (T >= 3 && fs(f).scan && dist(f, p) <= fleetScan(f) / 2))) ||
-    G.pl.some(q => q.o == o && (q.sc || 1) >= 3 && dist(q, p) <= psr(q))
+    G.pl.some(q => q.o == o && (q.sc || 1) >= 3 && dist(q, p) <= psr(q) * SCN[q.sc].fr)
   );
 }
 
-// Update what you know about planets, and report surveys and first sightings of enemies.
+// Population as you see it: exact when seen clearly, else a rough estimate (to 25k).
+const popSeen = (p, c) => (c >= 0.5 ? { pop: Math.round(p.pop), approx: false } : { pop: Math.max(25, Math.round(p.pop / 25) * 25), approx: true });
+
+// Update what you know about planets, and report surveys, first sightings and intelligence.
 function scan() {
+  const src = scanners(0);
   G.pl.forEach(p => {
-    const d = det(p.x, p.y);
+    const d = detAt(0, p.x, p.y, src);
     if (!d) return;
     if (p.o > 0 && !G.sw[p.id]) {
       G.sw[p.id] = 1;
@@ -519,23 +585,82 @@ function scan() {
       evt('detect', 'First contact: ' + NAMEP[p.o] + ' world ' + p.n + ' detected.', p.id);
     }
     const knewHab = p.k && p.k.h;
-    p.k = {
-      o: p.o,
-      pop: d == 2 ? Math.round(p.pop) : null,
-      t: G.turn,
-      h: knewHab || habDet(p),
-    };
+    const seen = d == 2 ? popSeen(p, clarity(0, p.x, p.y, src)) : { pop: null, approx: false };
+    p.k = { o: p.o, pop: seen.pop, approx: seen.approx, t: G.turn, h: knewHab || habDet(p) };
     // First survey of a world that isn't yours: report what's there.
     if (!knewHab && p.k.h && p.o != 0) evt('scout', p.n + ' surveyed: ' + surveyText(p) + '.', p.id);
   });
 
   G.fl.forEach(f => {
-    if (f.o > 0 && !G.sf[f.id] && detFleet(f)) {
+    if (f.o > 0 && !G.sf[f.id] && detFleet(f, 0, src)) {
       G.sf[f.id] = 1;
       G.met[f.o] = 1;
       const n = nearestPlanet(f);
       evt('detect', NAMEP[f.o] + ' fleet (' + shipCountText(f) + ') detected near ' + n.n + '.', n.id, f.id);
     }
+  });
+  gatherIntel(src);
+}
+
+// Intelligence: every enemy world and fleet you can see has a chance each turn to give away one
+// fact, chosen at random. The chance comes from the best scanner in range (active fleet scanners
+// are best, planetary scanners worst) and falls off with distance; stealth hides fleets from it.
+function gatherIntel(src) {
+  const chance = (x, y, hide = 0) => {
+    let c = 0;
+    src.forEach(s => {
+      const r = s.r * (1 - hide);
+      const dd = Math.hypot(s.x - x, s.y - y);
+      if (dd <= r) c = Math.max(c, s.intel * (1 - (0.6 * dd) / r));
+    });
+    return c;
+  };
+  const note = (store, id, key, v) => ((store[id] = store[id] || {})[key] = { v, t: G.turn });
+  const techFact = o => {
+    const k = Object.keys(FLD)[rr(0, 6)];
+    G.rt[o][k] = { v: G.P[o].t[k], t: G.turn };
+    return `their ${FLD[k]} tech is level ${G.P[o].t[k]}`;
+  };
+
+  G.pl.forEach(p => {
+    if (p.o <= 0 || !detAt(0, p.x, p.y, src) || R() >= chance(p.x, p.y)) return;
+    const P = G.P[p.o];
+    const facts = {
+      pop: () => `population ${Math.round(p.pop)}k`,
+      def: () => `${p.def || 0} defenses (${defTier(P).n})`,
+      ind: () => `${p.fac} factories and ${p.mn} mines`,
+      build: () => (p.q.length ? `currently building ${p.q[0].l}` : 'nothing in production'),
+      tech: () => techFact(p.o),
+    };
+    const key = Object.keys(facts)[rr(0, 5)];
+    const v = facts[key]();
+    if (key != 'tech') note(G.pi, p.id, key, v);
+    evt('intel', `Intelligence on ${NAMEP[p.o]} world ${p.n}: ${v}.`, p.id);
+  });
+
+  G.fl.forEach(f => {
+    if (f.o <= 0 || !detFleet(f, 0, src)) return;
+    const hide = Math.max(0, fs(f).cloak - CLOAK_SCAN_COUNTER * G.P[0].t.s);
+    if (R() >= chance(f.x, f.y, hide)) return;
+    const P = G.P[f.o];
+    const facts = {
+      comp: () => `it has ${desc(f)}`,
+      dest: () => (moving(f) ? `it is heading for ${f.tgt != null ? 'one of your fleets' : f.dest != null ? G.pl[f.dest].n : 'a point near ' + nearestPlanet(f.wp).n}` : 'it is holding position'),
+      design: () => {
+        const ids = Object.keys(f.sh);
+        const d = P.ds[ids[rr(0, ids.length)]];
+        const t = ds(P, d);
+        const v = `${HULLS[d.h].n} hull, attack ${Math.round(t.atk)}, armor ${Math.round(t.hp)}, speed ${t.spd}${t.cloak ? ', cloaked' : ''}${t.jm ? ', jammers' : ''}`;
+        G.rd[f.o][d.n] = { v, t: G.turn };
+        return `its ${d.n} class: ${v}`;
+      },
+      tech: () => techFact(f.o),
+    };
+    const key = Object.keys(facts)[rr(0, 4)];
+    const v = facts[key]();
+    if (key == 'comp' || key == 'dest') note(G.fi, f.id, key, v);
+    const n = nearestPlanet(f);
+    evt('intel', `Intelligence on a ${NAMEP[f.o]} fleet near ${n.n}: ${v}.`, n.id, f.id);
   });
 }
 
@@ -543,8 +668,9 @@ function scan() {
 // judge habitability there. The AI makes decisions only from this memory.
 function aiScan(o) {
   const P = G.P[o];
+  const src = scanners(o);
   G.pl.forEach(p => {
-    if (p.o != o && !detAt(o, p.x, p.y)) return;
+    if (p.o != o && !detAt(o, p.x, p.y, src)) return;
     const old = P.know[p.id];
     P.know[p.id] = { o: p.o, t: G.turn, h: (old && old.h) || habDet(p, o) };
   });
@@ -601,32 +727,82 @@ function biggestWorld() {
   return own.reduce((b, p) => (p.pop > b.pop ? p : b)).id;
 }
 
-function invade(f) {
-  if (!f) return;
+// Invasion: colony ships land their colonists on an enemy world as troops. They can only land
+// once the world has no defenses and no armed ships guarding it, and they win if they outnumber
+// INVADE_RATIO x its population (bombard the population first to make that easier).
+// Why fleet f can't invade where it is, or '' if it can.
+function invadeProblem(f) {
+  if (f.at == null) return 'It is in deep space, not at a world.';
   const p = G.pl[f.at];
-  if (p.o < 0 || p.o == f.o) return log('Nothing to invade here.');
-  if (G.fl.some(g => g.at == p.id && g.o == p.o && fs(g).atk > 0)) {
-    return log('Enemy ships still defend this world.');
+  if (p.o < 0) return 'Nobody holds this world: colonize it instead.';
+  if (p.o == f.o) return 'This world is already yours.';
+  if (!fs(f).col) return 'No colonists in this fleet.';
+  if (G.fl.some(g => g.at == p.id && g.o == p.o && !moving(g) && fs(g).atk > 0)) {
+    return 'Armed ships still guard this world: defeat them first.';
   }
+  if (p.def > 0) return `Its ${p.def} defenses would shoot down the landing craft: destroy them with warships first.`;
+  return '';
+}
+
+const whose = o => (o == 0 ? 'Your' : NAMEP[o] + "'s");
+
+// Invade the world fleet f is at. Returns '' if the invasion went ahead (won or lost), or the
+// reason it couldn't. Reports the result to you if you were either side.
+function invade(f) {
+  if (!f) return 'No fleet.';
+  const why = invadeProblem(f);
+  if (why) return why;
+  const p = G.pl[f.at];
+  const defender = p.o;
   const col = unloadColonists(f);
-  if (!col) return log('No colonists in this fleet.');
-  if (col * 1.2 > p.pop) {
-    log(NAMEP[f.o] + ' captured ' + p.n + '.');
-    Object.assign(p, {
-      o: f.o,
-      pop: Math.max(10, col - p.pop),
-      fac: Math.floor(p.fac / 2),
-      mn: Math.floor(p.mn / 2),
-      def: 0,
-      q: [],
-      sc: 1,
-      plan: f.o == 0 ? defaultPlan() : null,
-    });
+  const pop = Math.round(p.pop);
+  const need = Math.ceil(pop * INVADE_RATIO);
+  let text;
+  let won = col > need;
+  if (won) {
+    const fac = Math.floor(p.fac / 2);
+    const mn = Math.floor(p.mn / 2);
+    const left = Math.max(10, Math.round(col - need));
+    text =
+      `${whose(f.o)} invasion of ${p.n} succeeded: ${col}k colonists overwhelmed ${pop}k defenders ` +
+      `(needed more than ${need}k). The world changes hands with ${fac} factories and ${mn} mines; ${left}k settlers remain.`;
+    Object.assign(p, { o: f.o, pop: left, fac, mn, def: 0, q: [], sc: 1, plan: f.o == 0 ? defaultPlan() : null });
+    if (f.o == 0) applyPlan(p);
   } else {
-    p.pop -= col / 2;
-    log('Invasion of ' + p.n + ' failed.');
+    const lost = Math.min(pop - 1, Math.round(col * 0.6));
+    p.pop -= lost;
+    text =
+      `${whose(f.o)} invasion of ${p.n} failed: ${col}k colonists were beaten by ${pop}k defenders ` +
+      `(needed more than ${need}k). The defenders lost ${lost}k.`;
   }
+  if (f.o == 0) evt(won ? 'colony' : 'combat', text, p.id);
+  else if (defender == 0) evt('combat', text, p.id);
+  else log(text);
   tidy();
+  return '';
+}
+
+// What an invasion by your fleet f at an enemy world would face, as text for the Fleets tab.
+function invadeOdds(f) {
+  const p = G.pl[f.at];
+  const col = fs(f).col;
+  const k = p.k;
+  const known = k && k.pop != null && k.t >= G.turn - 1;
+  const est = known ? `${k.approx ? 'about ' : ''}${k.pop}k` : 'an unknown number of';
+  const verdict = known
+    ? col > k.pop * INVADE_RATIO
+      ? '<b style="color:var(--ok)">likely to succeed</b>'
+      : `<span class=bd>likely to fail</span> (you need more than ${Math.ceil(k.pop * INVADE_RATIO)}k: bombard the population first, or bring more colony ships)`
+    : '<span class=mu>odds unknown (get a closer scan)</span>';
+  return `Invasion: your ${col}k colonists against ${est} defenders: ${verdict}.`;
+}
+
+// A world whose population has been wiped out is abandoned: everything on it is lost.
+function abandonIfEmpty(p) {
+  if (p.o < 0 || p.pop >= 1) return;
+  const o = p.o;
+  if (o == 0 || det(p.x, p.y)) evt('combat', `${p.n} ${o == 0 ? '(yours)' : '(' + NAMEP[o] + ')'} has lost its entire population and is now abandoned.`, p.id);
+  Object.assign(p, { o: -1, pop: 0, fac: 0, mn: 0, def: 0, q: [], plan: null, sc: 1 });
 }
 
 // ---------- Fleet descriptions ----------
@@ -652,7 +828,7 @@ const desc = f =>
 // Each of your worlds can have a plan that keeps its production queue topped up automatically.
 // New colonies get defaultPlan(); edit it on the Planet tab.
 //   on: plan active
-//   mf: keep building mines and factories, in equal numbers, up to what the population can run
+//   mf: keep building mines and factories, in equal numbers (a mine first), up to what the population can run
 //   scan: scanner level to build (0 = none); waits until you have the tech
 //   guards: number of armed ships to keep stationed at the world, of design guardDesign
 //   defs: number of defenses to build
@@ -671,7 +847,7 @@ function applyPlan(p) {
     const f = p.fac + queued('fac');
     const m = p.mn + queued('mine');
     if (f >= room && m >= room) return null;
-    return (m < f && m < room) || f >= room ? 'mine' : 'fac';
+    return (m <= f && m < room) || f >= room ? 'mine' : 'fac';
   };
   const guardDesign = P.ds[pl.guardDesign] && !P.ds[pl.guardDesign].arch ? pl.guardDesign : 2;
   const guardsHere = G.fl
@@ -696,6 +872,17 @@ function applyPlan(p) {
   }
 }
 
+// Would world p's plan queue anything once its current queue has finished? Checked on a copy
+// that counts queued items as built.
+function planWants(p) {
+  if (!p.plan || !p.plan.on) return false;
+  const n = t => p.q.filter(i => i.t == t).length;
+  const scanQ = p.q.filter(i => i.t == 'scan').map(i => i.lv);
+  const copy = { ...p, q: [], fac: p.fac + n('fac'), mn: p.mn + n('mine'), def: (p.def || 0) + n('def'), sc: Math.max(p.sc || 1, ...scanQ) };
+  applyPlan(copy);
+  return copy.q.length > 0;
+}
+
 // ---------- Production forecast ----------
 
 // Simulate planet p's queue for up to 80 turns. For each item returns
@@ -705,6 +892,8 @@ function qsim(p) {
   const P = G.P[p.o];
   const a = res(p) * (1 - P.pct / 100);
   const s = [...p.s];
+  const gain = mined(p);
+  const take = refine(p).take;
   const rem = p.q.map(it => [...it.rem]);
   const out = p.q.map(it => ({
     t: null,
@@ -714,7 +903,7 @@ function qsim(p) {
   let i0 = 0;
 
   for (let t = 1; t <= 80 && i0 < rem.length; t++) {
-    for (let k = 0; k < 3; k++) s[k] += (p.mn * p.c[k] * P.r.mine) / 100;
+    for (let k = 0; k < 3; k++) s[k] = Math.max(0, s[k] + gain[k] - take[k]);
     let av = a + (t == 1 ? p.credit || 0 : 0);
     while (i0 < rem.length) {
       const r = rem[i0];

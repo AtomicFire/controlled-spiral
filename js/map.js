@@ -104,20 +104,27 @@ function draw() {
   const homeId = G.pl[G.home] && G.pl[G.home].o == 0 ? G.home : null;
   const bigId = biggestWorld();
 
-  // Planets: filled in the owner's colour if known, hollow otherwise.
+  // Planets. Colonised worlds: filled in the owner's colour, with a ring. Surveyed unclaimed
+  // worlds: green if habitable for you (brighter = better) or red if not. Others: hollow grey,
+  // faintly filled once seen.
   G.pl.forEach(p => {
     const k = p.k;
     const h = hab(0, p);
     const px = X(p.x);
     const py = Y(p.y);
-
-    if (L.hab && k && k.o < 0 && k.h) ring(px, py, 6, css(h ? '--ok' : '--bad'), 1);
+    const owner = p.o == 0 ? 0 : k && k.o >= 0 ? k.o : -1;
 
     x.beginPath();
     x.arc(px, py, 3.5, 0, 7);
-    if (k && k.o >= 0) {
-      x.fillStyle = css(COL[k.o]);
+    if (owner >= 0) {
+      x.fillStyle = css(COL[owner]);
       x.fill();
+      ring(px, py, 6.5, css(COL[owner]), 0.8);
+    } else if (L.hab && k && k.h) {
+      x.fillStyle = css(h ? '--ok' : '--bad');
+      x.globalAlpha = h ? 0.45 + (0.55 * h) / 100 : 0.8;
+      x.fill();
+      x.globalAlpha = 1;
     } else {
       x.strokeStyle = css('--un');
       x.lineWidth = 2;
@@ -225,6 +232,25 @@ function draw() {
     x.restore();
   });
 
+  // Last turn's battles you fought or saw: a red cross in a ring (tap it for the battle summary).
+  G.bat.forEach(b => (b._x = null));
+  G.bat
+    .filter(b => b.t == G.turn)
+    .forEach(b => {
+      // At a world, the marker sits just below it so the world itself stays tappable.
+      b._x = X(b.x);
+      b._y = Y(b.y) + (b.planet != null ? 17 : 0);
+      x.strokeStyle = css('--bad');
+      x.lineWidth = 2.5;
+      x.beginPath();
+      x.moveTo(b._x - 7, b._y - 7);
+      x.lineTo(b._x + 7, b._y + 7);
+      x.moveTo(b._x + 7, b._y - 7);
+      x.lineTo(b._x - 7, b._y + 7);
+      x.stroke();
+      ring(b._x, b._y, 11, css('--bad'), 0.9);
+    });
+
   // Scale bar.
   x.strokeStyle = css('--mu');
   x.fillStyle = css('--mu');
@@ -250,6 +276,15 @@ $('#cv').addEventListener('click', e => {
   const wx = (cx - G.ox) / G.sc;
   const wy = (cy - G.oy) / G.sc;
 
+  // A battle marker opens that battle's summary.
+  if (!G.arm) {
+    const bm = G.bat.find(b => b._x != null && Math.hypot(b._x - cx, b._y - cy) < 9);
+    if (bm) {
+      G.bview = bm.id;
+      return render();
+    }
+  }
+
   // Not right on a planet? Try the nearest fleet triangle.
   const nearestPlanetPx = G.pl.reduce((m, p) => Math.min(m, Math.hypot(p.x - wx, p.y - wy)), 1e9) * G.sc;
   if (!G.arm && nearestPlanetPx > 7) {
@@ -274,7 +309,8 @@ $('#cv').addEventListener('click', e => {
     // Tapping the fleet's own world cancels its move.
     const f = fl();
     if (f) {
-      f.auto = null;
+      setAuto(f, null);
+      f.wd = null;
       if (onPlanet) {
         f.dest = p.id === f.at ? null : p.id;
         f.wp = null;

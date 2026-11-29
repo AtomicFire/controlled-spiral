@@ -261,3 +261,8 @@ p {
 #ov .races button.r {
   margin: 0;
 }
+
+/* Battle summary: solid background so the report underneath doesn't show through */
+#rp {
+  background: var(--bg);
+}

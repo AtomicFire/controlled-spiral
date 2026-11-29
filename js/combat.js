@@ -1,28 +1,16 @@
 // Combat resolution: at worlds (idle fleets plus the owner's planetary defenses) and in deep
 // space (fleets of different owners within SAME_PLACE ly of each other).
-
-// Describe a side's starting forces, e.g. "2x Frigate, planetary defenses (10 factories, 3 defenses)".
-const comp = s => {
-  const m = {};
-  s.before.forEach(({ sh }) => {
-    for (const d in sh) {
-      if (sh[d] > 0) {
-        const n = G.P[s.o].ds[d].n;
-        m[n] = (m[n] || 0) + sh[d];
-      }
-    }
-  });
-  return (
-    Object.entries(m)
-      .map(([n, c]) => c + 'x ' + n)
-      .concat(s.pl ? [`planetary defenses (${s.fac0} factories, ${s.def0}x ${defTier(G.P[s.o]).n})`] : [])
-      .join(', ') || 'no ships'
-  );
-};
+//
+// Each side is a set of groups (one per design per fleet, plus the world's defenses). Every
+// round, each side's fire is split between its enemies, then spread over each enemy's groups
+// in proportion to their armor x (1 - evasion): big ships draw fire, and every group also
+// dodges its evasion share of the shots aimed at it (small groups dodge all-or-nothing).
+// Fleets attack ships and defenses; a world's population only takes collateral damage unless
+// a fleet is ordered to bombard it.
 
 // Battle at world p between idle fleets of different owners (and the owner's planet).
 function battle(p) {
-  fight(G.fl.filter(f => f.at == p.id && !moving(f)), p, p.n, p.id);
+  fight(G.fl.filter(f => f.at == p.id && !moving(f)), p, p.n, p.id, p);
 }
 
 // Battles in deep space: group fleets that aren't at a world by distance, and fight where
@@ -36,116 +24,179 @@ function spaceBattles() {
     group.forEach(g => done.add(g));
     if (new Set(group.map(g => g.o)).size > 1) {
       const n = nearestPlanet(f);
-      fight(group, null, 'deep space near ' + n.n, n.id);
+      fight(group, null, 'deep space near ' + n.n, n.id, { x: f.x, y: f.y });
     }
   });
 }
 
-// Fight between fleets `fl` (and planet p's owner, if p is given). `label` names the place.
-function fight(fl, p, label, pid) {
+const sumOf = (list, k) => list.reduce((a, g) => a + g[k], 0);
+const hpNow = s => sumOf(s.groups, 'hp');
+
+// "2x Frigate, 3 defenses" from {name: count}.
+const countText = m =>
+  Object.entries(m)
+    .filter(e => e[1] > 0)
+    .map(([n, c]) => c + 'x ' + n)
+    .join(', ');
+
+// Fight between fleets `fl` (and planet p's owner, if p is given). `label` names the place,
+// pid is the nearest world (for the report), pos the battle's position.
+function fight(fl, p, label, pid, pos) {
   const sides = [...new Set(fl.map(f => f.o))].map(o => ({ o, fl: fl.filter(f => f.o == o) }));
   if (p && p.o >= 0 && !sides.find(s => s.o == p.o)) sides.push({ o: p.o, fl: [] });
   if (sides.length < 2) return;
 
-  // Total up each side's weapons, defences and armor.
+  // Build each side's groups and totals.
   sides.forEach(s => {
     const P = G.P[s.o];
-    Object.assign(s, { b: 0, mi: 0, ra: 0, sh: 0, jm: 0, n: 0, hp: 0, dealt: 0 });
+    s.groups = [];
     s.fl.forEach(f => {
-      const t = fs(f);
-      ['b', 'mi', 'ra', 'sh', 'jm', 'n', 'hp'].forEach(k => (s[k] += t[k]));
+      for (const d in f.sh) {
+        const n = f.sh[d];
+        if (n <= 0) continue;
+        const t = ds(P, P.ds[d]);
+        s.groups.push({
+          f, d, name: P.ds[d].n, n0: n, hp0: t.hp * n, hp: t.hp * n, ev: evasion(t, f),
+          b: t.b * n, mi: t.mi * n, ra: t.ra * n, sh: t.sh * n, jm: t.jm * n,
+        });
+      }
     });
-    // The planet's owner gets planetary defenses: factories and defense installations shoot
-    // beams; population, factories and defenses add armor.
+    s.n = sumOf(s.groups, 'n0'); // ships (for shields and jammers per ship)
+    s.bomb = !!(p && p.o >= 0 && p.o != s.o && s.fl.some(f => f.bomb && fs(f).atk > 0));
     if (p && p.o == s.o) {
       const D = defStr(P);
-      s.pl = 1;
-      s.b += p.fac * 0.4 * (1 + 0.12 * P.t.w) + (p.def || 0) * D.atk;
-      s.hp += p.pop / 8 + p.fac * 3 + (p.def || 0) * D.hp;
-      s.pop0 = p.pop;
-      s.fac0 = p.fac;
-      s.def0 = p.def || 0;
+      s.pl = { pop0: p.pop, fac0: p.fac, def0: p.def || 0, defName: defTier(P).n };
+      if (p.def > 0) {
+        s.groups.push({ def: true, name: defTier(P).n, n0: p.def, hp0: p.def * D.hp, hp: p.def * D.hp, ev: 0, b: p.def * D.atk, mi: 0, ra: 0, sh: 0, jm: 0 });
+      }
     }
-    s.hp0 = s.hp;
-    s.before = s.fl.map(f => ({ f, sh: { ...f.sh } }));
+    for (const k of ['b', 'mi', 'ra', 'sh', 'jm']) s[k] = sumOf(s.groups, k);
+    s.atk = s.b + s.mi + s.ra;
+    s.hp0 = hpNow(s);
+    s.dealt = 0;
+    s.popDmg = 0;
   });
-  if (sides.every(s => s.b + s.mi + s.ra == 0)) return;
+
+  // Can side s hurt side e? It needs weapons, and e needs something to shoot (or a population
+  // that s is bombarding). No battle if nobody can hurt anybody: e.g. warships idling at an
+  // undefended world without orders to bombard it.
+  const canHit = (s, e) => s.atk > 0 && (hpNow(e) > 0 || (s.bomb && e.pl && p.pop - e.popDmg * BOMB_KILL > 0));
+  if (!sides.some(s => sides.some(e => e != s && canHit(s, e)))) return;
+  const bombed = s => s.pl && sides.some(e => e.bomb);
 
   // Three rounds. Damage scales with how much of a side survives, and is split across enemies.
-  // Shields blunt beams, jammers blunt missiles (each up to 60%); railguns ignore both.
+  // Shields blunt beams, jammers blunt missiles (each up to 60%); railgun-types ignore both.
   for (let r = 0; r < 3; r++) {
-    const dm = sides.map(() => 0);
+    const hits = new Map();
     sides.forEach(s => {
-      const k = s.hp0 > 0 ? s.hp / s.hp0 : 0;
-      const en = sides.filter(e => e != s && e.hp > 0);
+      const k = s.hp0 > 0 ? hpNow(s) / s.hp0 : 0;
+      if (!k) return;
+      const en = sides.filter(e => e != s && canHit(s, e));
       en.forEach(e => {
-        const sa = e.n ? e.sh / e.n : 0; // shields per ship
-        const ja = e.n ? e.jm / e.n : 0; // jammers per ship
-        const d =
-          ((s.b * (1 - Math.min(0.6, 0.1 * sa)) + s.mi * (1 - Math.min(0.6, 0.12 * ja)) + s.ra) * k) /
-          en.length;
-        s.dealt += d;
-        dm[sides.indexOf(e)] += d;
+        const bonus = bombed(s) ? BOMB_DEFENDER_BONUS : 1;
+        const sa = e.n ? e.sh / e.n : 0;
+        const ja = e.n ? e.jm / e.n : 0;
+        const raw = (s.atk * k * bonus) / en.length;
+        let mil = ((s.b * (1 - Math.min(0.6, 0.1 * sa)) + s.mi * (1 - Math.min(0.6, 0.12 * ja)) + s.ra) * k * bonus) / en.length;
+        // Bombarding: part of the fire goes at the population (all of it once defenders are gone).
+        if (s.bomb && e.pl) {
+          const share = hpNow(e) > 0 ? BOMB_SPLIT : 1;
+          e.popDmg += raw * share;
+          s.dealt += raw * share;
+          mil *= 1 - share;
+        }
+        // Spread the rest over e's groups by armor x (1 - evasion); each group dodges its evasion.
+        const alive = e.groups.filter(g => g.hp > 0);
+        const w = alive.reduce((a, g) => a + g.hp * (1 - g.ev), 0);
+        alive.forEach(g => {
+          const aimed = w ? (mil * g.hp * (1 - g.ev)) / w : 0;
+          const landed = g.n0 <= 2 ? (R() < g.ev ? 0 : aimed) : aimed * (1 - g.ev);
+          hits.set(g, (hits.get(g) || 0) + landed);
+          s.dealt += landed;
+        });
       });
     });
-    sides.forEach((s, i) => (s.hp = Math.max(0, s.hp - dm[i])));
+    hits.forEach((d, g) => (g.hp = Math.max(0, g.hp - d)));
   }
 
-  // Apply losses in proportion to armor lost, and write the report.
-  const lines = ['Battle at ' + label + ':'];
-  let yourFleet = null;
+  // Apply losses: each group keeps ships in proportion to the armor it has left. The record's
+  // turn (t) is the turn whose report it appears in.
+  const rec = { id: (G.bid = (G.bid || 0) + 1), t: G.turn + 1, label, pid, x: pos.x, y: pos.y, planet: p ? p.id : null, sides: [] };
   sides.forEach(s => {
-    const k = s.hp0 > 0 ? s.hp / s.hp0 : 0;
+    const before = {};
     const lost = {};
-    s.before.forEach(({ f, sh }) => {
-      for (const d in sh) {
-        const nn = Math.floor(sh[d] * k + R());
-        const nm = G.P[s.o].ds[d].n;
-        f.sh[d] = nn;
-        if (sh[d] > nn) lost[nm] = (lost[nm] || 0) + sh[d] - nn;
-      }
-      if (s.o == 0) yourFleet = f;
+    const left = {};
+    s.groups.forEach(g => {
+      const nn = g.hp0 > 0 ? Math.min(g.n0, Math.floor((g.n0 * g.hp) / g.hp0 + R())) : g.n0;
+      const nm = g.def ? g.name + ' (defense)' : g.name;
+      before[nm] = (before[nm] || 0) + g.n0;
+      lost[nm] = (lost[nm] || 0) + g.n0 - nn;
+      left[nm] = (left[nm] || 0) + nn;
+      if (g.def) p.def = nn;
+      else g.f.sh[g.d] = nn;
     });
 
-    let pt = '';
+    const side = {
+      o: s.o, before, lost, left, atk: s.atk, hp0: s.hp0, dealt: s.dealt, took: s.hp0 - hpNow(s),
+      alive: hpNow(s) > 0, armed: s.groups.some(g => g.hp > 0 && g.b + g.mi + g.ra > 0), bomb: s.bomb, fids: s.fl.map(f => f.id),
+      ev: s.n ? s.groups.filter(g => !g.def).reduce((a, g) => a + g.ev * g.n0, 0) / s.n : 0,
+    };
+
+    // The world: collateral damage once its defenders fall, plus whatever bombardment killed.
     if (s.pl) {
-      const pf = Math.round(s.fac0 * (1 - k) * 0.5);
-      const pd = Math.round(s.def0 * (1 - k) * 0.5);
-      const pp = Math.round(s.pop0 * (1 - k) * 0.3);
-      p.fac -= pf;
-      p.def -= pd;
-      p.pop -= pp;
-      pt =
-        pf || pp || pd
-          ? `; planet lost ${pf} factories, ${pd} defenses and ${pp}k population`
-          : '; planet undamaged';
+      const kMil = s.hp0 > 0 ? hpNow(s) / s.hp0 : 1;
+      const collateral = s.pl.pop0 * (1 - kMil) * COLLATERAL_POP;
+      const bombKill = s.popDmg * BOMB_KILL;
+      const popLost = Math.min(p.pop, collateral + bombKill);
+      const facLost = Math.min(p.fac, Math.round(s.pl.fac0 * ((1 - kMil) * 0.15 + (s.pl.pop0 ? (0.5 * bombKill) / s.pl.pop0 : 0))));
+      p.pop -= popLost;
+      p.fac -= facLost;
+      side.pl = { ...s.pl, pop1: p.pop, fac1: p.fac, def1: p.def, collateral, bombKill: Math.min(bombKill, s.pl.pop0) };
     }
-
-    s.k = k;
-    const lostText =
-      Object.entries(lost)
-        .map(([n, c]) => c + 'x ' + n)
-        .join(', ') || 'no ships';
-    lines.push(
-      NAMEP[s.o] + ': ' + comp(s) +
-        ' (attack ' + Math.round(s.b + s.mi + s.ra) + ', armor ' + Math.round(s.hp0) + '). ' +
-        'Dealt ' + Math.round(s.dealt) + ' damage, took ' + Math.round(s.hp0 - s.hp) + '. ' +
-        'Lost: ' + lostText + pt + '.'
-    );
+    rec.sides.push(side);
   });
-
-  const live = sides.filter(s => s.k > 0);
-  lines.push(
-    live.length == 1
-      ? NAMEP[live[0].o] + ' holds the field.'
-      : live.length
-        ? 'No clear winner; both sides survive.'
-        : 'Both sides were destroyed.'
-  );
+  rec.bombardment = rec.sides.some(s => s.pl && s.hp0 == 0);
 
   // Only report battles you took part in or can see.
-  const at = p || G.pl[pid];
   tidy();
-  const fid = yourFleet && G.fl.includes(yourFleet) ? yourFleet.id : null;
-  if (sides.some(s => s.o == 0) || det(at.x, at.y) > 0) evt('combat', lines.join('\n'), pid, fid);
+  const you = rec.sides.find(s => s.o == 0);
+  if (!you && !det(pos.x, pos.y)) {
+    if (p) abandonIfEmpty(p);
+    return;
+  }
+  G.bat.unshift(rec);
+  G.bat.length = Math.min(G.bat.length, 40);
+  const fid = you ? you.fids.find(id => G.fl.some(f => f.id == id)) : null;
+  evt('combat', battleBrief(rec), pid, fid, rec.id);
+  if (p) abandonIfEmpty(p);
+}
+
+// Battle outcome for player o (null if not in it): Victory if o survives and no armed enemy
+// does; Defeat if o is wiped out and an enemy isn't; else Mutual destruction or Stalemate.
+function outcome(rec, o) {
+  const me = rec.sides.find(s => s.o == o);
+  if (!me) return null;
+  const foes = rec.sides.filter(s => s != me);
+  if (me.alive && !foes.some(s => s.armed)) return 'Victory';
+  if (!me.alive) return foes.some(s => s.alive) ? 'Defeat' : 'Mutual destruction';
+  return 'Stalemate';
+}
+
+// One-paragraph battle summary for the turn report.
+function battleBrief(rec) {
+  const title = (rec.bombardment ? 'Bombardment of ' : 'Battle at ') + rec.label;
+  const res = outcome(rec, 0);
+  const col = { Victory: '--ok', Defeat: '--bad' }[res] || '--p1';
+  let s = res
+    ? `<b>${title}: <span style="color:var(${col})">${res}</span>.</b> `
+    : `<b>${title}</b> <span class=mu>(seen by your scanners)</span>: ` +
+      (rec.sides.filter(x => x.alive).map(x => NAMEP[x.o]).join(' and ') || 'nobody') + ' still standing. ';
+  s += rec.sides
+    .map(x => `${x.o == 0 ? 'You' : NAMEP[x.o]} lost ${countText(x.lost) || 'nothing'}`)
+    .join('; ') + '.';
+  const w = rec.sides.find(x => x.pl);
+  if (w && Math.round(w.pl.pop0) != Math.round(w.pl.pop1)) {
+    s += ` Population of ${rec.label}: ${Math.round(w.pl.pop0)}k → ${Math.round(w.pl.pop1)}k.`;
+  }
+  return s;
 }

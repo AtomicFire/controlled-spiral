@@ -4,18 +4,20 @@ function endTurn() {
   if (G.over) return;
   G.ev = [];
 
-  // Auto-scouts: send each idle one to the nearest world whose habitability you don't know yet.
+  // Auto-scouts (scanning actively): send each idle one to the nearest world whose habitability
+  // you don't know yet.
   G.fl
     .filter(f => f.o == 0 && f.auto != null && !moving(f))
     .forEach(f => {
       const c = G.pl[f.auto];
+      f.scan = 'active';
       const t = G.pl
         .filter(p => !(p.k && p.k.h) && p.o != 0 && !G.fl.some(g => g.o == 0 && g.dest == p.id))
         .sort((a, b) => dist(a, c) - dist(b, c))[0];
       if (t) f.dest = t.id;
       else {
-        f.auto = null;
-        evt('move', fname(f) + ' has finished auto-scouting.', f.at, f.id);
+        setAuto(f, null);
+        evt('move', fname(f) + ' has finished auto-scouting and switched to passive scanning.', f.at, f.id);
       }
     });
 
@@ -61,11 +63,14 @@ function endTurn() {
           if (p.pop > h * 10) p.pop = h * 10;
         }
 
-        // Mining.
-        for (let k = 0; k < 3; k++) p.s[k] += (p.mn * p.c[k] * P.r.mine) / 100;
-
-        // Split resources between research and production (plus any scrapping credit).
+        // Mining, then goods: from population and factories, plus surplus minerals refined.
+        const gain = mined(p);
+        for (let k = 0; k < 3; k++) p.s[k] += gain[k];
         const r = res(p);
+        const { take } = refine(p);
+        for (let k = 0; k < 3; k++) p.s[k] -= take[k];
+
+        // Split goods between research and production (plus any scrapping credit).
         const rs = Math.floor((r * P.pct) / 100);
         tot += rs;
         let av = r - rs + (p.credit || 0);
@@ -106,14 +111,14 @@ function endTurn() {
           if (o == 0 && it.t != 'ship') log(p.n + ' built: ' + it.l);
         }
 
-        // Warn you about empty queues (every turn), or ones about to run dry.
+        // Warn you about empty queues (every turn), and the turn before a queue runs dry
+        // (unless the world's production plan will top it up).
         if (o == 0) {
           applyPlan(p);
-          const a = r * (1 - P.pct / 100);
-          const it = p.q[0];
           if (!p.q.length) idle.push(p);
-          else if (p.q.length == 1 && it.rem.every((v, k) => v <= (k ? p.s[k - 1] : a) + 1e-9)) {
-            evt('warn', 'Last item at ' + p.n + ' (' + it.l + ') completes next turn; queue will then be empty.', p.id);
+          else if (!planWants(p) && qsim(p).every(z => z.t == 1 && !z.pop)) {
+            const items = p.q.map(i => i.l).join(', ');
+            evt('warn', `Production queue at ${p.n} runs dry next turn: ${items} will be finished and nothing else is queued.`, p.id);
           }
         }
       });
@@ -143,6 +148,8 @@ function endTurn() {
   order.forEach(f => {
     const t = target(f);
     if (!t) return;
+    f.bomb = false; // leaving a world ends any bombardment of it
+    f.inv = false;
     const s = fs(f).spd;
     const d = dist(f, t);
     if (d <= s) {
@@ -172,6 +179,9 @@ function endTurn() {
 
   G.pl.forEach(battle);
   spaceBattles();
+  G.fl.forEach(f => {
+    if (f.bomb && (f.at == null || G.pl[f.at].o < 0 || G.pl[f.at].o == f.o)) f.bomb = false;
+  });
 
   // Scrapping: fleets ordered to scrap are dismantled once idle at one of their owner's worlds.
   G.fl
@@ -186,18 +196,21 @@ function endTurn() {
     });
   tidy();
 
-  // Auto-colonize: your colony fleets flagged to settle on arrival try it once they're parked
-  // at a world (after any battle there). The flag is cleared either way.
+  // Your colony fleets ordered to settle or invade (now, or on arrival) try it once they're
+  // parked at a world, after any battle there. An unclaimed world is colonized; an enemy world
+  // is invaded. The order is cleared either way.
   G.fl
-    .filter(f => f.o == 0 && f.ac && f.at != null && !moving(f))
+    .filter(f => f.o == 0 && (f.ac || f.inv) && f.at != null && !moving(f))
     .forEach(f => {
-      f.ac = false;
+      f.ac = f.inv = false;
       const p = G.pl[f.at];
       const name = fname(f);
-      const why = colonize(f);
-      if (why) evt('warn', name + ' could not colonize ' + p.n + ': ' + why, p.id, G.fl.includes(f) ? f.id : null);
-      else evt('colony', name + ' founded a colony at ' + p.n + '.', p.id);
+      const enemy = p.o > 0;
+      const why = enemy ? invade(f) : colonize(f);
+      if (why) evt('warn', `${name} could not ${enemy ? 'invade' : 'colonize'} ${p.n}: ${why}`, p.id, G.fl.includes(f) ? f.id : null);
+      else if (!enemy) evt('colony', name + ' founded a colony at ' + p.n + '.', p.id);
     });
+  G.pl.forEach(abandonIfEmpty);
 
   scan();
   aiScan(1);
