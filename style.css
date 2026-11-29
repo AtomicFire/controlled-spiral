@@ -164,7 +164,7 @@ p {
 }
 .ovl > div {
   margin: auto;
-  max-width: 520px;
+  max-width: 760px;
   width: 100%;
 }
 .ovl h1 {
@@ -203,4 +203,61 @@ p {
   border-radius: 6px;
   padding: 6px 10px;
   display: none;
+}
+
+/* Sub-tabs inside a tab (e.g. Planet: Info / Fleets / Production) */
+.subtabs {
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 8px;
+  border-bottom: 1px solid var(--ln);
+  padding-bottom: 6px;
+  flex-wrap: wrap;
+}
+.subtabs button {
+  padding: 3px 10px;
+  font-size: 14px;
+}
+
+/* Grouped stats: small cards laid out in a responsive grid */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.sg {
+  border: 1px solid var(--ln);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.sg h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mu);
+}
+.sg dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+.sg dt {
+  color: var(--mu);
+}
+.sg dd {
+  margin: 0;
+  text-align: right;
+}
+
+/* Race picker on the start screen */
+.races {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+#ov .races button.r {
+  margin: 0;
 }

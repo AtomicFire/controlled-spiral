@@ -60,7 +60,13 @@ function draw() {
     x.globalAlpha = 1;
   }
   if (L.scan && sp && sp.o == 0) ring(X(sp.x), Y(sp.y), psr(sp) * sc, css('--p0'), 0.8, [6, 4]);
-  if (L.scan && sf && sf.o == 0) ring(X(sf.x), Y(sf.y), (fs(sf).scan || 55) * sc, css('--p1'), 0.9, [3, 3]);
+  if (L.scan && sf && sf.o == 0) ring(X(sf.x), Y(sf.y), fleetScan(sf) * sc, css('--p1'), 0.9, [3, 3]);
+
+  // The selected fleet's auto-intercept zone, around its guard post.
+  if (sf && sf.o == 0 && sf.ic) {
+    ring(X(sf.ic.x), Y(sf.ic.y), sf.ic.r * sc, css('--bad'), 0.9, [8, 4]);
+    cross(X(sf.ic.x), Y(sf.ic.y), css('--bad'));
+  }
 
   x.font = '11px sans-serif';
   x.lineWidth = 1;
@@ -126,11 +132,13 @@ function draw() {
 
     if (p.id == G.sel) ring(px, py, 9, css('--tx'), 1);
 
-    // Names: your homeworld in gold and your most populous world in bold white, so they stand out.
-    if (L.labels && (p.id == G.sel || p.o == 0 || (G.z || 1) > 2)) {
+    // Names: coloured by owner (yours, each rival, unclaimed); your homeworld gold and your most
+    // populous world bold, so they stand out.
+    if (L.labels && (p.id == G.sel || p.o == 0 || (k && k.o > 0) || (G.z || 1) > 2)) {
       const isHome = p.id == homeId;
       const isBig = p.id == bigId;
-      x.fillStyle = css(isHome ? '--rs' : isBig ? '--tx' : '--mu');
+      const owner = p.o == 0 ? 0 : k && k.o > 0 ? k.o : -1;
+      x.fillStyle = css(isHome ? '--rs' : owner >= 0 ? COL[owner] : '--mu');
       x.font = (isHome || isBig ? 'bold ' : '') + '11px sans-serif';
       x.fillText(p.n, px + 7, py + 3);
       x.font = '11px sans-serif';
@@ -372,7 +380,9 @@ function zoomAt(sx, sy, z) {
     e => {
       if (!G) return;
       e.preventDefault();
-      zoomAt(e.clientX, e.clientY, (G.z || 1) * (e.deltaY < 0 ? 1.2 : 1 / 1.2));
+      // Zoom in proportion to how far the wheel/trackpad moved, capped so one flick isn't huge.
+      const step = Math.max(-0.25, Math.min(0.25, -e.deltaY * 0.0012));
+      zoomAt(e.clientX, e.clientY, (G.z || 1) * Math.exp(step));
     },
     { passive: false }
   );

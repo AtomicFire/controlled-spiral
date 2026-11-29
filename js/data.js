@@ -72,12 +72,55 @@ const SCN = [
   { n: 'Penetrating', r: 330, c: [70, 0, 5, 20], req: 5 },
 ];
 
-// Races: rate = population growth, econ = resource multiplier, atk = weapon multiplier.
+// Races. Any trait left out takes the value in RACE_DEFAULTS:
+//   rate = population growth, econ = resources, atk = weapon damage, mine = mineral output,
+//   spd = ship speed, cloak = extra stealth per ship, scanR = planetary scanner range,
+//   def = defense strength, tol = habitability penalty (lower = more worlds suit you),
+//   t0 = starting tech levels, startDef = defenses on the homeworld at the start.
+const RACE_DEFAULTS = { rate: 0.13, econ: 1, atk: 1, mine: 1, spd: 1, cloak: 0, scanR: 1, def: 1, tol: 1, t0: {}, startDef: 0 };
 const RACES = [
-  { n: 'Hyper Expander', rate: 0.2, econ: 1, atk: 1, note: 'Fastest population growth' },
-  { n: 'War Monger', rate: 0.1, econ: 1, atk: 1.25, note: 'Weapons hit 25% harder' },
-  { n: 'Jack of All Trades', rate: 0.13, econ: 1.15, atk: 1, note: '15% more resources' },
+  { n: 'Hyper Expander', rate: 0.2, note: 'Population grows much faster.' },
+  { n: 'War Monger', rate: 0.1, atk: 1.25, t0: { w: 1 }, note: 'Weapons hit 25% harder; starts at Weapons 1. Slower growth.' },
+  { n: 'Jack of All Trades', econ: 1.15, note: '15% more resources from every world.' },
+  { n: 'Shadow Syndicate', cloak: 0.1, t0: { c: 2 }, note: 'Starts at Electronic warfare 2 (cloaks and jammers); every ship +10% stealth.' },
+  { n: 'Far Seers', scanR: 1.25, t0: { s: 3 }, note: 'Starts at Scanners 3 (Deep-space scanners); planetary scanners reach 25% further.' },
+  { n: 'Void Nomads', spd: 1.2, t0: { p: 2 }, note: 'Starts at Propulsion 2 (ion drives); ships 20% faster.' },
+  { n: 'Iron Bastion', def: 1.5, t0: { a: 2 }, startDef: 4, note: 'Starts at Armor 2 with 4 defenses; defenses 50% stronger.' },
+  { n: 'Deep Miners', mine: 1.4, note: 'Mines extract 40% more minerals.' },
+  { n: 'Adaptives', tol: 0.5, rate: 0.1, note: 'Habitability penalties halved, so many more worlds suit you. Slower growth.' },
+].map(r => ({ ...RACE_DEFAULTS, ...r }));
+
+// Planetary defenses. A world's defenses all use the best type your tech allows, so they
+// upgrade as you research. Strength also grows with Weapons (attack) and Armor (hp) levels.
+const DEFS = [
+  { n: 'Flak battery', req: {}, atk: 5, hp: 25 },
+  { n: 'Missile silo', req: { w: 2 }, atk: 10, hp: 35 },
+  { n: 'Shielded battery', req: { w: 3, a: 2 }, atk: 14, hp: 60 },
+  { n: 'Plasma fortress', req: { w: 5, a: 4 }, atk: 24, hp: 90 },
 ];
+const DEF_COST = [10, 4, 2, 1];
+
+// Research field descriptions, shown on the Research tab.
+const FLD_INFO = {
+  w: 'Weapon damage +12% per level, for ships and defenses. Unlocks missiles, railguns and stronger defenses.',
+  p: 'Engine thrust +10% per level, so ships are faster. Unlocks the ion drive.',
+  a: 'Ship and defense armor +12% per level. Unlocks shields and tougher defenses.',
+  e: 'Resource output +8% per level on every world.',
+  s: 'Planetary scanner range +5% and fleet scanner range +25 ly per level, and each level cuts enemy stealth by 5%. Unlocks better planetary scanners; from level 3, fleets with scanners survey worlds from a distance.',
+  c: 'Cloak modules give +4% more stealth per level. Unlocks jammers (level 1) and cloaks (level 2).',
+};
+
+// Fleet scanner modes. Passive scanning sees less far but doesn't give the fleet away;
+// active scanning sees further but makes the fleet easier for enemies to spot.
+const PASSIVE_SCAN = 0.6; // passive range = this x active range
+const ACTIVE_EXPOSURE = 1.5; // enemies spot an actively scanning fleet from this much further
+
+// Scrapping returns this share of a ship's cost to the world that dismantles it.
+const SCRAP_RETURN = 0.8;
+// Colony ships take their colonists from the building world, which must keep at least this many (k).
+const MIN_POP_LEFT = 20;
+// Fleets in deep space this close together (ly) are in the same place: they can merge, or fight.
+const SAME_PLACE = 15;
 
 // Player names and colours (player 0 is you), and research field names.
 const NAMEP = ['You', 'Crimson League', 'Amber Pact'];

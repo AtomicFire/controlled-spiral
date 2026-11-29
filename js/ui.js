@@ -42,9 +42,69 @@ function icon(d, px) {
   return o + '</svg>';
 }
 
-// ---------- Planet tab ----------
+// ---------- Shared pieces ----------
 
-// " (Homeworld)" / " (Largest world)" label for your special worlds, coloured as on the map.
+// A row of sub-tab buttons for tab `key`. Returns [selected sub-tab id, html].
+function subTabs(key, opts) {
+  const ids = opts.map(o => o[0]);
+  const cur = ids.includes(G.sub[key]) ? G.sub[key] : ids[0];
+  const html =
+    '<div class=subtabs>' +
+    opts.map(([k, l]) => `<button data-a=sub data-k=${key} data-v=${k} class="${cur == k ? 'on' : ''}">${l}</button>`).join('') +
+    '</div>';
+  return [cur, html];
+}
+
+// Grouped stats: groups = [[title, [[label, value], ...]], ...]. Empty groups are skipped.
+const statGrid = groups =>
+  '<div class=stats>' +
+  groups
+    .filter(([, rows]) => rows.length)
+    .map(
+      ([title, rows]) =>
+        `<div class=sg><h4>${title}</h4><dl>` + rows.map(([l, v]) => `<dt>${l}</dt><dd>${v}</dd>`).join('') + '</dl></div>'
+    )
+    .join('') +
+  '</div>';
+
+const R0 = Math.round;
+
+// Stat groups for ship or fleet stats t (from ds or fs) of player P. For a fleet, pass f to
+// include its scanner mode; for a design, its cost is included.
+function shipStats(t, P, f) {
+  const n = t.n || 1;
+  const scanR = f ? fleetScan(f) : t.scan || 55;
+  const detail = R0(scanR * Math.min(1, 0.4 + 0.1 * P.t.s));
+  return [
+    ['Combat', [
+      ['Attack', `<b>${R0(t.atk)}</b>`],
+      ['Beam / missile / rail', `${R0(t.b)} / ${R0(t.mi)} / ${R0(t.ra)}`],
+      ['Armor', `<b>${R0(t.hp)}</b>`],
+      ['Shields', `beams -${R0(Math.min(60, (10 * t.sh) / n))}%`],
+      ['Jammers', `missiles -${R0(Math.min(60, (12 * t.jm) / n))}%`],
+      ['Combat power', R0((t.atk * t.hp) / 100)],
+    ]],
+    ['Movement', [
+      ['Speed', `<b>${t.spd}</b> ly/turn`],
+      ['Mass', R0(t.mass)],
+      ...(t.th != null ? [['Thrust', R0(t.th)]] : []),
+    ]],
+    ['Sensors', [
+      ['Scanner', `${R0(scanR)} ly${f ? ' (' + f.scan + ')' : t.scan ? '' : ' (no scanner module)'}`],
+      ['Full detail within', detail + ' ly'],
+    ]],
+    ['Stealth', [
+      ['Stealth', `<b>${R0(t.cloak * 100)}%</b>`],
+      ['Jamming noise', `${R0((t.noise != null ? t.noise : Math.min(NOISE_MAX, NOISE_PER_JAMMER * t.jm)) * 100)}%`],
+    ]],
+    ['Cargo and cost', [
+      ['Colonists', t.col + 'k'],
+      ...(t.cost ? [['Cost', cf(t.cost)]] : []),
+    ]],
+  ];
+}
+
+// " (Homeworld, Largest world)" label for your special worlds, coloured as on the map.
 function worldTag(p) {
   if (p.o != 0) return '';
   const tags = [];
@@ -53,64 +113,111 @@ function worldTag(p) {
   return tags.length ? ` <span class=mu style="font-size:14px">(${tags.join(', ')})</span>` : '';
 }
 
+// What you know about world p as a colony target, e.g. "87% habitable, unclaimed".
+function colonyInfo(p) {
+  const k = p.k;
+  if (p.o == 0) return '<span style="color:var(--p0)">already yours</span>';
+  if (k && k.o > 0) return `<span class=bd>held by ${NAMEP[k.o]}</span>`;
+  if (!k) return '<span class=mu>not scanned yet</span>';
+  if (!k.h) return '<span class=mu>habitability unknown</span>, unclaimed';
+  const h = hab(0, p);
+  return `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, unclaimed`;
+}
+
+// A button that selects fleet f, labelled with what you can see of it.
+const fleetButton = (f, extra = '') =>
+  `<button data-a=fs data-v=${f.id}>${f.o ? NAMEP[f.o] + ' fleet (' + shipCountText(f) + ')' : fname(f) + ': ' + desc(f)}${extra}</button>`;
+
+// Your ship designs that aren't archived, as [index, design] pairs.
+const activeDesigns = () => G.P[0].ds.map((d, i) => [i, d]).filter(([, d]) => !d.arch);
+
+// ---------- Planet tab: Info, Fleets, Production ----------
+
 function pPlanet() {
   const p = G.pl[G.sel];
   if (!p) return '<p class=mu>Tap a world on the map.</p>';
+  const own = p.o == 0;
+  const [cur, tabs] = subTabs('planet', own
+    ? [['info', 'Info'], ['fleets', 'Fleets'], ['prod', 'Production']]
+    : [['info', 'Info'], ['fleets', 'Fleets']]);
+  const body = { info: planetInfo, fleets: planetFleets, prod: planetProd }[cur](p);
+  return `<h3>${p.n}${worldTag(p)}</h3>` + tabs + body;
+}
+
+function planetInfo(p) {
   const h = hab(0, p);
-  const P = G.P[0];
   const f = fl();
+  let s = '';
 
   // Habitability and minerals, if known.
   const kh = p.o == 0 || (p.k && p.k.h);
-  let s = `<h3>${p.n}${worldTag(p)}</h3>`;
   s += kh
     ? `<p>Habitability for your race: <b style="color:var(${h ? '--ok' : '--bad'})">${h}%</b>. ` +
       `Mineral concentrations (iron/boron/germanium): ${cf(p.c, 1, Math.round)}</p>`
     : '<p class=mu>Habitability and minerals unknown. Visit with a ship, or build a Deep-space scanner.</p>';
 
+  if (p.o == 0) {
+    // Next construction, then the world's economy.
+    const sim = qsim(p);
+    if (p.q.length) {
+      const z = sim[0];
+      const eta = z.pop ? '<span class=bd>waiting for colonists</span>' : z.t ? `in ${z.t} turn${z.t > 1 ? 's' : ''}` : '<span class=bd>stalled</span>';
+      s += `<p>Next construction: <b>${p.q[0].l}</b> ${eta}` +
+        `${p.q.length > 1 ? ` <span class=mu>(then ${p.q.length - 1} more)</span>` : ''} ` +
+        `<button data-a=sub data-k=planet data-v=prod>Production</button></p>`;
+    } else {
+      s += `<p><span class=bd>Production queue empty.</span> <button data-a=sub data-k=planet data-v=prod>Production</button></p>`;
+    }
+    const m = slots(p);
+    const D = defStr(G.P[0]);
+    s += statGrid([
+      ['Economy', [
+        ['Population', `${R0(p.pop)}k of ${cap(p)}k`],
+        ['Industry', `${res(p)} per turn`],
+        ['Factories', `${p.fac} / ${m}`],
+        ['Mines', `${p.mn} / ${m}`],
+        ['Stockpile', cf(p.s, 1, Math.floor)],
+      ]],
+      ['Defense', [
+        ['Defenses', `${p.def || 0} / ${m} (${defTier(G.P[0]).n})`],
+        ['Their attack / armor', `${R0((p.def || 0) * D.atk)} / ${R0((p.def || 0) * D.hp)}`],
+        ['Scanner', `${SCN[p.sc || 1].n}, ${R0(psr(p))} ly`],
+        ['Full detail within', R0(psr(p) * SF[p.sc || 1]) + ' ly'],
+      ]],
+    ]);
+    if (p.plan && p.plan.on) s += '<p class=mu>A production plan keeps this queue topped up.</p>';
+  } else {
+    const k = p.k;
+    if (!k) s += '<p class=mu>Not scanned yet. Send a scout.</p>';
+    else {
+      const owner = k.o < 0 ? 'Unclaimed' : 'Held by ' + NAMEP[k.o];
+      const pop = k.o < 0 ? '' : k.pop != null ? ', pop ' + k.pop + 'k' : ', pop unknown (need a closer or better scanner)';
+      s += `<p>${owner}${pop} <span class=mu>(seen turn ${k.t})</span></p>`;
+    }
+  }
+
   if (f) {
-    const d = Math.round(dist(f, p));
+    const d = R0(dist(f, p));
     s += `<p class=mu>Selected fleet is ${d} ly away (${Math.ceil(d / fs(f).spd)} turns at its speed).</p>`;
   }
+  const near = G.pl.filter(x => x != p).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, 4);
+  s += `<p class=mu>Nearest worlds: ${near.map(x => x.n + ' ' + R0(dist(x, p)) + ' ly').join(', ')}</p>`;
+  return s;
+}
 
-  const near = G.pl
-    .filter(x => x != p)
-    .sort((a, b) => dist(a, p) - dist(b, p))
-    .slice(0, 4);
-  s += `<p class=mu>Nearest worlds: ${near.map(x => x.n + ' ' + Math.round(dist(x, p)) + ' ly').join(', ')}</p>`;
-
-  // Fleets here that you can see.
+function planetFleets(p) {
   const here = G.fl.filter(x => x.at == p.id && (x.o == 0 || detFleet(x) > 0));
-  if (here.length) {
-    s +=
-      '<p>Fleets here: ' +
-      here
-        .map(x => `<button data-a=fs data-v=${x.id}>${x.o ? NAMEP[x.o] : fname(x)} (${fs(x).n} ships)</button>`)
-        .join('') +
-      '</p>';
+  const coming = G.fl.filter(x => x.o == 0 && x.dest == p.id && x.at != p.id);
+  let s = here.length ? '<p>Here:</p>' + here.map(f => `<div>${fleetButton(f)}</div>`).join('') : '<p class=mu>No fleets you can see here.</p>';
+  if (coming.length) {
+    s += '<p>On the way:</p>' + coming.map(f => `<div>${fleetButton(f, `, ${Math.ceil(dist(f, p) / fs(f).spd)} turns`)}</div>`).join('');
   }
+  return s;
+}
 
-  // Not your world: show what you last saw.
-  if (p.o != 0) {
-    const k = p.k;
-    if (!k) return s + '<p class=mu>Not scanned yet. Send a scout.</p>';
-    const owner = k.o < 0 ? 'Unclaimed' : 'Held by ' + NAMEP[k.o];
-    const pop = k.o < 0 ? '' : k.pop != null ? ', pop ' + k.pop + 'k' : ', pop unknown (need a closer or better scanner)';
-    return s + `<p>${owner}${pop} <span class=mu>(seen turn ${k.t})</span></p>`;
-  }
-
-  // Your world: economy, scanner, and production queue.
-  const m = slots(p);
-  const sc = SCN[p.sc || 1];
-  s +=
-    `<p>Population ${Math.round(p.pop)}k of ${cap(p)}k. Industry ${res(p)} per turn. ` +
-    `Factories ${p.fac}/${m}. Mines ${p.mn}/${m}.</p>` +
-    `<p>Stockpile: ${cf(p.s, 1, Math.floor)}</p>`;
-  s +=
-    `<p>Scanner: <b>${sc.n}</b>, range ${Math.round(psr(p))} ly, ` +
-    `full detail within ${Math.round(psr(p) * SF[p.sc || 1])} ly.</p>` +
-    `<h3>Production queue</h3>` +
-    `<p class=mu>${KEY}. Industry comes from population and factories each turn; minerals come from this world's stockpile.</p>`;
+function planetProd(p) {
+  const P = G.P[0];
+  let s = `<p class=mu>${KEY}. Industry comes from population and factories each turn; minerals come from this world's stockpile.</p>`;
 
   const sim = qsim(p);
   const NM = ['industry', 'iron', 'boron', 'germanium'];
@@ -121,7 +228,7 @@ function pPlanet() {
         const waiting = z.lim.map((v, k) => (v ? NM[k] : '')).filter(Boolean);
         // Minerals this item still needs but this world isn't mining at all.
         const dead = [1, 2, 3].filter(k => z.lim[k] && p.mn * p.c[k - 1] < 0.01);
-        const shipIcon = it.t == 'ship' ? icon(G.P[0].ds[it.d], 3) + ' ' : '';
+        const shipIcon = it.t == 'ship' ? icon(P.ds[it.d], 3) + ' ' : '';
         const eta = z.t
           ? `<span class=mu>Done in ${z.t} turn${z.t > 1 ? 's' : ''}</span>`
           : '<span class=bd>Stalled at current rates</span>';
@@ -129,8 +236,11 @@ function pPlanet() {
         const deadText = dead.length
           ? ` <span class=bd>Will run out of ${dead.map(k => NM[k]).join(', ')}: no mining income</span>`
           : '';
+        const popText = z.pop
+          ? ` <span class=bd>Needs ${ds(P, P.ds[it.d]).col}k colonists; this world must keep ${MIN_POP_LEFT}k</span>`
+          : '';
         return (
-          `<div class=row><span>${shipIcon}${it.l}: ${cf(it.rem)}<br>${eta}${waitText}${deadText}</span>` +
+          `<div class=row><span>${shipIcon}${it.l}: ${cf(it.rem)}<br>${eta}${waitText}${deadText}${popText}</span>` +
           `<span><button data-a=qt data-v=${i}>Priority</button>` +
           `<button data-a=qu data-v=${i}>Up</button><button data-a=qd data-v=${i}>Down</button>` +
           `<button data-a=dq data-v=${i}>Remove</button></span></div>`
@@ -140,7 +250,8 @@ function pPlanet() {
 
   s +=
     '<p><button data-a=aq data-v=fac>+ Factory</button><button data-a=aq data-v=mine>+ Mine</button>' +
-    P.ds.map((d, i) => `<button data-a=aq data-v=ship data-i=${i}>${icon(d, 2.5)} + ${d.n}</button>`).join('') +
+    `<button data-a=aq data-v=def>+ Defense (${defTier(P).n}, ${cf(DEF_COST)})</button>` +
+    activeDesigns().map(([i, d]) => `<button data-a=aq data-v=ship data-i=${i}>${icon(d, 2.5)} + ${d.n}</button>`).join('') +
     '</p><p class=mu>Change scanner:</p><p>';
   for (let l = 1; l < 5; l++) {
     if (l == (p.sc || 1)) continue;
@@ -165,42 +276,34 @@ function planEditor(p) {
   const scanOpts = [[0, 'none']].concat(
     [2, 3, 4].map(l => [l, SCN[l].n + (ok(P, { s: SCN[l].req }) ? '' : ` (when Scanners ${SCN[l].req})`)])
   );
-  const armed = P.ds.map((d, i) => [i, d]).filter(([, d]) => ds(P, d).atk > 0);
+  const armed = activeDesigns().filter(([, d]) => ds(P, d).atk > 0);
+  const nums = [0, 1, 2, 3, 4, 5, 6].map(n => [n, n]);
   s +=
-    `<p class=mu>Keeps up to 2 items queued. Mines and factories come first, then the scanner, then guard ships, then more mines and factories. Items you add yourself still count.</p>` +
+    `<p class=mu>Keeps up to 2 items queued. Mines and factories come first, then the scanner, defenses, guard ships, then more mines and factories. Items you add yourself still count.</p>` +
     `<p><label><input type=checkbox id=plon ${pl.on ? 'checked' : ''}> Plan active</label> ` +
     `<label><input type=checkbox id=plmf ${pl.mf ? 'checked' : ''}> Mines and factories (equal numbers)</label></p>` +
-    `<p>Scanner: ${sel('plsc', scanOpts, pl.scan)} ` +
-    `Guards: ${sel('plg', [0, 1, 2, 3, 4, 5, 6].map(n => [n, n]), pl.guards)} x ` +
-    `${sel('pld', armed.map(([i, d]) => [i, esc(d.n)]), pl.guardDesign)}</p>`;
+    `<p>Scanner: ${sel('plsc', scanOpts, pl.scan)} Defenses: ${sel('pldf', nums, pl.defs || 0)} ` +
+    `Guards: ${sel('plg', nums, pl.guards)} x ${sel('pld', armed.map(([i, d]) => [i, esc(d.n)]), pl.guardDesign)}</p>`;
   return s;
 }
 
 // ---------- Fleets tab ----------
 
-// What you know about world p as a colony target, e.g. "87% habitable, unclaimed".
-function colonyInfo(p) {
-  const k = p.k;
-  if (p.o == 0) return '<span style="color:var(--p0)">already yours</span>';
-  if (k && k.o > 0) return `<span class=bd>held by ${NAMEP[k.o]}</span>`;
-  if (!k) return '<span class=mu>not scanned yet</span>';
-  if (!k.h) return '<span class=mu>habitability unknown</span>, unclaimed';
-  const h = hab(0, p);
-  return `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, unclaimed`;
-}
-
-// Fleets tab: the selected fleet (with its orders) at the top, then a list of your other fleets.
+// Selected fleet (details and orders) at the top, then your other fleets, nearest to the
+// selected world first.
 function pFleet() {
   const f = G.fl.find(f => f.id == G.fsel);
+  const ref = G.pl[G.sel];
   const others = G.fl.filter(g => g.o == 0 && g != f);
+  if (ref) others.sort((a, b) => dist(a, ref) - dist(b, ref));
   const list = others.length
-    ? `<h3>${f ? 'Other fleets' : 'Your fleets'}</h3>` +
+    ? `<h3>${f ? 'Other fleets' : 'Your fleets'}${ref ? ` <span class=mu style="font-size:14px">(nearest ${ref.n} first)</span>` : ''}</h3>` +
       others
-        .map(
-          g =>
-            `<div><button data-a=fs data-v=${g.id}>` +
-            `${fname(g)}: ${where(g)}, ${desc(g)}${g.auto != null ? ' [auto-scout]' : ''}${g.ac ? ' [auto-colonize]' : ''}</button></div>`
-        )
+        .map(g => {
+          const tags = (g.auto != null ? ' [auto-scout]' : '') + (g.ac ? ' [auto-colonize]' : '') + (g.ic ? ' [intercept]' : '') + (g.scrap ? ' [scrapping]' : '');
+          const d = ref ? ` <span class=mu>${R0(dist(g, ref))} ly</span>` : '';
+          return `<div><button data-a=fs data-v=${g.id}>${fname(g)}: ${where(g)}, ${desc(g)}${tags}</button>${d}</div>`;
+        })
         .join('')
     : f ? '' : '<p class=mu>No fleets.</p>';
   if (!f) return '<p class=mu>Tap a fleet on the map, or pick one below.</p>' + list;
@@ -211,14 +314,13 @@ function fleetDetail(f) {
   const own = f.o == 0;
   const t = fs(f);
   const P = G.P[f.o];
-  const seen = detFleet(f);
-  const full = own || seen == 2;
+  const full = own || detFleet(f) == 2;
 
   let s = own
     ? `<p><input type=text id=fn value="${fname(f)}" maxlength=24 aria-label="Fleet name"> ${where(f)}`
     : `<h3>${NAMEP[f.o]} fleet</h3><p>${where(f)}`;
   if (own && moving(f)) {
-    const d = Math.round(dist(f, target(f)));
+    const d = R0(dist(f, target(f)));
     s += `: ${d} ly, ${Math.ceil(d / t.spd)} turns`;
   }
   s += '</p>';
@@ -227,45 +329,48 @@ function fleetDetail(f) {
     return s + `<p>${shipCountText(f)}. Ship types unknown. <span class=mu>${why}</span></p>`;
   }
 
-  // Orders first, so they're always in view.
+  // Orders first, so they're always in view; then ships and stats in sub-tabs.
   if (own) s += fleetOrders(f, t);
+  const [cur, tabs] = subTabs('fleet', [['ships', 'Ships'], ['stats', 'Stats']]);
+  s += tabs;
+  if (cur == 'stats') return s + statGrid(shipStats(t, P, f));
 
-  // One row per ship design in the fleet.
+  // Ships: one row per design. Your idle fleets get split/scrap controls and merge buttons.
+  const canSplit = own && !moving(f);
   s += Object.entries(f.sh)
     .filter(e => e[1] > 0)
     .map(([d, n]) => {
       const u = ds(P, P.ds[d]);
-      const detach = own && !moving(f) ? `<button data-a=det data-v=${d}>Detach 1</button>` : '';
+      const pick = canSplit
+        ? `<label class=mu>select <input type=number class=spl data-d=${d} min=0 max=${n} value=0 style="width:3.5em"> of ${n}</label>`
+        : '';
       return (
         `<div class=row><span>${icon(P.ds[d], 3)} ${n}x ${P.ds[d].n} ` +
-        `<span class=mu>speed ${u.spd}, attack ${Math.round(u.atk)}, armor ${Math.round(u.hp)}</span></span>${detach}</div>`
+        `<span class=mu>speed ${u.spd}, attack ${R0(u.atk)}, armor ${R0(u.hp)}</span></span>${pick}</div>`
       );
     })
     .join('');
-
-  const scanR = t.scan || 55;
-  s +=
-    `<p>Attack <b>${Math.round(t.atk)}</b> (beam ${Math.round(t.b)}, missile ${Math.round(t.mi)}, rail ${Math.round(t.ra)}). ` +
-    `Armor <b>${Math.round(t.hp)}</b>. ` +
-    `Shields cut beams ${Math.round(Math.min(60, (10 * t.sh) / t.n))}%, ` +
-    `jammers cut missiles ${Math.round(Math.min(60, (12 * t.jm) / t.n))}%. ` +
-    `Combat power <b>${Math.round((t.atk * t.hp) / 100)}</b>.</p>` +
-    `<p>Speed ${t.spd} ly per turn. Scanner range ${scanR} ly, ` +
-    `full detail within ${Math.round(scanR * Math.min(1, 0.4 + 0.1 * P.t.s))} ly. Colonists ${t.col}k.</p>` +
-    `<p>Stealth <b>${Math.round(t.cloak * 100)}%</b> (enemy scanners see it from that much closer). ` +
-    `Jamming noise <b>${Math.round(t.noise * 100)}%</b>` +
-    `${t.noise ? ': hard to identify, but heard from afar even without scanners' : ''}.</p>`;
+  if (canSplit) {
+    s += '<p><button data-a=split>Split selected into a new fleet</button><button data-a=scrapsel>Scrap selected</button></p>';
+    const mates = G.fl.filter(g => g.o == 0 && g != f && samePlace(f, g));
+    if (mates.length) {
+      s += '<p class=mu>Merge into this fleet:</p><p>' +
+        mates.map(g => `<button data-a=merge data-v=${g.id}>${fname(g)} (${desc(g)})</button>`).join('') + '</p>';
+    }
+  }
   return s;
 }
 
 // Order buttons for your fleet f (t = its stats).
 function fleetOrders(f, t) {
   let s = '';
+  if (f.scrap) {
+    return `<p><b>Being scrapped</b> at ${f.dest != null ? G.pl[f.dest].n : G.pl[f.at].n} ` +
+      `(returns ${cf(scrapValue(f))}). <button data-a=unscrap>Cancel scrapping</button></p>`;
+  }
 
   // Colony fleets: what you know about the destination.
-  if (t.col && f.dest != null) {
-    s += `<p>Destination ${G.pl[f.dest].n}: ${colonyInfo(G.pl[f.dest])}.</p>`;
-  }
+  if (t.col && f.dest != null) s += `<p>Destination ${G.pl[f.dest].n}: ${colonyInfo(G.pl[f.dest])}.</p>`;
 
   const armHint = 'Tap a world or empty space' + (t.col ? ' (labels: habitability/turns)' : ' (labels: ly/turns)');
   s += `<p><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? armHint : 'Set destination'}</button>`;
@@ -285,33 +390,61 @@ function fleetOrders(f, t) {
     if (p.o < 0 && t.col) s += '<button data-a=col>Colonize</button>';
     if (p.o > 0 && t.col) s += '<button data-a=inv>Invade</button>';
   }
-  return s + '</p>';
+  s += '</p><p>';
+  s += `<button data-a=scanmode title="Active: full range, but easier to spot. Passive: ${R0(PASSIVE_SCAN * 100)}% range, harder to spot.">Scanners: ${f.scan}</button>`;
+  if (t.atk > 0) {
+    s += f.ic
+      ? `<button data-a=ic class=on>Auto-intercept: on</button> <label>range <input type=range id=icr min=30 max=400 step=10 value=${f.ic.r} style="width:9em"> <b id=icv>${f.ic.r} ly</b></label>`
+      : '<button data-a=ic>Auto-intercept</button>';
+  }
+  s += '<button data-a=scrap>Scrap fleet</button></p>';
+  if (f.ic) s += '<p class=mu>Chases enemy fleets you can see within the red circle, then returns to its post (the red x).</p>';
+  return s;
 }
 
-// ---------- Designs tab ----------
+// ---------- Designs tab: Classes, New design, Archived ----------
 
 function pDesign() {
+  const [cur, tabs] = subTabs('design', [['list', 'Classes'], ['new', 'New design'], ['arch', 'Archived']]);
+  return tabs + { list: designList, new: designNew, arch: designArchived }[cur]();
+}
+
+function designRow(d, i, buttons) {
+  const P = G.P[0];
+  const t = ds(P, d);
+  let s =
+    `<div class=row><span>${icon(d, 4)} ` +
+    `<input type=text class=dnm data-i=${i} value="${d.n}" maxlength=16 style="width:9em"> ` +
+    `<span class=mu>speed ${t.spd}, atk ${R0(t.atk)}, armor ${R0(t.hp)}${t.scan ? ', scan ' + t.scan + ' ly' : ''}` +
+    `${t.cloak ? ', stealth ' + R0(t.cloak * 100) + '%' : ''}</span> ${cf(t.cost)}</span><span>${buttons}</span></div>`;
+  if (G.dsel == i) s += statGrid(shipStats(t, P));
+  return s;
+}
+
+function designList() {
+  return (
+    '<p class=mu>Rename a class by editing its name. Archived classes are hidden from production.</p>' +
+    activeDesigns()
+      .map(([i, d]) =>
+        designRow(d, i, `<button data-a=dsel data-v=${i} class="${G.dsel == i ? 'on' : ''}">Details</button><button data-a=arch data-v=${i}>Archive</button>`)
+      )
+      .join('')
+  );
+}
+
+function designArchived() {
+  const list = G.P[0].ds.map((d, i) => [i, d]).filter(([, d]) => d.arch);
+  return list.length
+    ? list.map(([i, d]) => designRow(d, i, `<button data-a=unarch data-v=${i}>Restore</button>`)).join('')
+    : '<p class=mu>No archived classes.</p>';
+}
+
+function designNew() {
   const P = G.P[0];
   const dr = G.dr;
   const H = HULLS[dr.h];
-
   let s =
-    '<p class=mu>Rename a class by editing its name.</p>' +
-    P.ds
-      .map((d, i) => {
-        const t = ds(P, d);
-        return (
-          `<div class=row><span>${icon(d, 4)} ` +
-          `<input type=text class=dnm data-i=${i} value="${d.n}" maxlength=16 style="width:9em"> ` +
-          `<span class=mu>speed ${t.spd}, mass ${t.mass}, atk ${Math.round(t.atk)}, armor ${Math.round(t.hp)}` +
-          `${t.scan ? ', scan ' + t.scan + ' ly' : ''}${t.cloak ? ', stealth ' + Math.round(t.cloak * 100) + '%' : ''}</span> ${cf(t.cost)}</span></div>`
-        );
-      })
-      .join('');
-
-  // New design: hull picker, then one part picker per slot.
-  s +=
-    `<h3>New design</h3><select id=dh>` +
+    `<select id=dh>` +
     HULLS.map((h, i) => `<option value=${i} ${i == dr.h ? 'selected' : ''}>${h.n} (${h.s} slots)</option>`).join('') +
     `</select><div>`;
   for (let i = 0; i < H.s; i++) {
@@ -328,18 +461,13 @@ function pDesign() {
         .join('') +
       `</select>`;
   }
-
   const t = ds(P, { h: dr.h, s: dr.s.slice(0, H.s).filter(x => x && x != 'none') });
-  const scanText = t.scan
-    ? t.scan + ' ly (full detail within ' + Math.round(t.scan * Math.min(1, 0.4 + 0.1 * P.t.s)) + ' ly)'
-    : 'none';
   return (
     s +
     `</div><p>${icon({ h: dr.h, s: dr.s.slice(0, H.s) }, 6)}</p>` +
-    `<p class=mu>Beams are blunted by shields, missiles by jammers, railguns ignore both. ` +
-    `Mass ${t.mass}, thrust ${Math.round(t.th)}, speed ${t.spd} ly per turn, attack ${Math.round(t.atk)}, ` +
-    `armor ${Math.round(t.hp)}, colonists ${t.col}k, scanner ${scanText}, cost ${cf(t.cost)}. ${KEY}.</p>` +
-    `<input type=text id=dn placeholder="Design name" maxlength=16><button data-a=save>Save design</button>`
+    `<p class=mu>Beams are blunted by shields, missiles by jammers, railguns ignore both. ${KEY}.</p>` +
+    statGrid(shipStats(t, P)) +
+    `<p><input type=text id=dn placeholder="Design name" maxlength=16><button data-a=save>Save design</button></p>`
   );
 }
 
@@ -347,59 +475,83 @@ function pDesign() {
 
 function pRes() {
   const P = G.P[0];
-  return (
-    `<h3>Research</h3><p>Share of industry spent on research: <b id=pv>${P.pct}%</b></p>` +
+  const perTurn = G.pl.filter(p => p.o == 0).reduce((a, p) => a + Math.floor((res(p) * P.pct) / 100), 0);
+  const k = P.fld;
+  const lv = P.t[k];
+  const cost = rc(lv);
+  const turns = perTurn ? Math.ceil((cost - P.pts) / perTurn) : null;
+
+  let s =
+    `<h3>Research</h3><p>Share of industry spent on research: <b id=pv>${P.pct}%</b> <span class=mu>(${perTurn} points per turn)</span></p>` +
     `<input type=range id=rng min=0 max=60 value=${P.pct} style="width:100%">` +
-    `<p class=mu>Points are shared between fields, so switching keeps progress. Higher levels unlock new parts and scanners.</p>` +
+    `<p class=mu>Pick a field to research. Points are shared between fields, so switching keeps progress.</p><p>` +
     Object.keys(FLD)
+      .map(f => `<button data-a=fld data-v=${f} class="${k == f ? 'on' : ''}">${FLD[f]} L${P.t[f]}</button>`)
+      .join('') +
+    '</p>';
+
+  // Details of the selected field.
+  s +=
+    `<h3>${FLD[k]}: level ${lv}</h3><p>${FLD_INFO[k]}</p>` +
+    `<p>Progress to level ${lv + 1}: <b>${Math.floor(P.pts)} / ${cost}</b>` +
+    `${turns != null ? ` <span class=mu>(about ${turns} turn${turns == 1 ? '' : 's'})</span>` : ''}</p>`;
+  const next = unlocksAt(k, lv + 1);
+  s += `<p>Level ${lv + 1} unlocks: ${next.length ? '<b class=r0>' + next.join(', ') + '</b>' : '<span class=mu>no new items (stats improve)</span>'}</p>`;
+  const later = [];
+  for (let l = lv + 2; l <= lv + 6; l++) {
+    const u = unlocksAt(k, l);
+    if (u.length) later.push(`L${l}: ${u.join(', ')}`);
+  }
+  if (later.length) s += `<p class=mu>Later: ${later.join('; ')}.</p>`;
+  return s;
+}
+
+// ---------- Empire tab: Worlds, Rivals, Technology ----------
+
+function pEmp() {
+  const [cur, tabs] = subTabs('emp', [['worlds', 'Worlds'], ['rivals', 'Rivals'], ['tech', 'Technology']]);
+  return tabs + { worlds: empWorlds, rivals: empRivals, tech: empTech }[cur]();
+}
+
+function empWorlds() {
+  const own = G.pl.filter(p => p.o == 0);
+  const mf = G.fl.filter(f => f.o == 0);
+  const sum = f => own.reduce((a, p) => a + f(p), 0);
+  return (
+    `<p>${own.length} worlds, ${R0(sum(p => p.pop))}k population, ${sum(res)} industry per turn. ` +
+    `Minerals (iron/boron/germanium) ${cf([0, 1, 2].map(k => sum(p => p.s[k])), 1, Math.floor)}. ` +
+    `${mf.length} fleets, ${mf.reduce((a, f) => a + fs(f).n, 0)} ships.</p>` +
+    own
       .map(
-        k =>
-          `<button data-a=fld data-v=${k} class="${P.fld == k ? 'on' : ''}">${FLD[k]} L${P.t[k]}` +
-          `${P.fld == k ? ' (' + Math.floor(P.pts) + '/' + rc(P.t[k]) + ')' : ''}</button>`
+        p =>
+          `<div class=row><span><button data-a=pl data-v=${p.id}>${p.n}</button>${worldTag(p)}</span>` +
+          `<span class=mu>pop ${R0(p.pop)}k, industry ${res(p)}, F${p.fac} M${p.mn} D${p.def || 0}, ${SCN[p.sc || 1].n}</span>` +
+          `<b class="${p.q.length ? 'mu' : 'bd'}">${p.q.length ? p.q.length + ' queued' : 'IDLE'}</b></div>`
       )
       .join('')
   );
 }
 
-// ---------- Empire tab ----------
-
-function pEmp() {
-  const own = G.pl.filter(p => p.o == 0);
-  const mf = G.fl.filter(f => f.o == 0);
-  const sum = f => own.reduce((a, p) => a + f(p), 0);
-
-  let s =
-    `<h3>Empire</h3><p>${own.length} worlds, ${Math.round(sum(p => p.pop))}k population, ` +
-    `${sum(res)} industry per turn. ` +
-    `Minerals (iron/boron/germanium) ${cf([0, 1, 2].map(k => sum(p => p.s[k])), 1, Math.floor)}. ` +
-    `${mf.length} fleets, ${mf.reduce((a, f) => a + fs(f).n, 0)} ships.</p><p>${KEY}</p>`;
-
-  s += own
-    .map(
-      p =>
-        `<div class=row><button data-a=pl data-v=${p.id}>${p.n}</button>` +
-        `<span class=mu>pop ${Math.round(p.pop)}k, industry ${res(p)}, F${p.fac} M${p.mn}, ${SCN[p.sc || 1].n}</span>` +
-        `<b class="${p.q.length ? 'mu' : 'bd'}">${p.q.length ? p.q.length + ' queued' : 'IDLE'}</b></div>`
-    )
-    .join('');
-
-  s += G.met[1] || G.met[2] ? '<h3>Rivals (as far as known)</h3>' : '';
-  s += [1, 2]
-    .filter(o => G.met[o])
+function empRivals() {
+  const met = [1, 2].filter(o => G.met[o]);
+  if (!met.length) return '<p class=mu>No contact with any rival yet.</p>';
+  return met
     .map(
       o =>
-        `<p>${NAMEP[o]}: ${G.pl.filter(p => p.k && p.k.o == o).length} known worlds, ` +
+        `<p><b style="color:var(${COL[o]})">${NAMEP[o]}</b>: ${G.pl.filter(p => p.k && p.k.o == o).length} known worlds, ` +
         `${G.fl.filter(f => f.o == o && detFleet(f) > 0).length} fleets in view</p>`
     )
     .join('');
+}
 
+function empTech() {
+  const P = G.P[0];
   return (
-    s +
-    '<h3>Technology</h3><p>' +
-    Object.keys(FLD)
-      .map(k => FLD[k] + ' ' + G.P[0].t[k])
-      .join(', ') +
-    '</p>'
+    `<p>Race: <b>${P.r.n}</b>. <span class=mu>${P.r.note}</span></p>` +
+    statGrid([
+      ['Tech levels', Object.keys(FLD).map(k => [FLD[k], P.t[k]])],
+      ['Defenses', [['Best type', defTier(P).n], ['Attack each', R0(defStr(P).atk)], ['Armor each', R0(defStr(P).hp)]]],
+    ])
   );
 }
 
@@ -408,27 +560,49 @@ function pEmp() {
 const pLog = () =>
   '<div class=pre>' + (G.log.map(m => `<p>${m}</p>`).join('') || '<p class=mu>Nothing yet.</p>') + '</div>';
 
-// Event colours, and the order events are listed in.
-const EC = { combat: '--bad', built: '--ok', warn: '--p1', research: '--p0', detect: '--p2', scout: '--ok', move: '--mu' };
-const EO = ['combat', 'detect', 'warn', 'scout', 'built', 'research', 'move'];
+// Report event kinds: label (for filters) and colour. Listed in the order they're shown.
+const EVK = {
+  research: ['Research', '--p0'],
+  combat: ['Combat', '--bad'],
+  detect: ['Contacts', '--p2'],
+  warn: ['Warnings', '--p1'],
+  scout: ['Surveys', '--ok'],
+  colony: ['New colonies', '--ok'],
+  built: ['Construction', '--ok'],
+  move: ['Fleet movements', '--mu'],
+  automove: ['Auto-scout arrivals', '--mu'],
+  scrap: ['Scrapping', '--mu'],
+};
+const EO = Object.keys(EVK);
+const shown = k => G.repShow[k] !== false;
 
-// A list of events, sorted by kind, each with a "View world" button if it has a planet.
-const evList = (ev, margin) =>
-  [...ev]
+// Events that pass the report filters, sorted by kind, with View world / View fleet buttons.
+const evList = ev =>
+  ev
+    .filter(e => shown(e.k))
     .sort((a, b) => EO.indexOf(a.k) - EO.indexOf(b.k))
     .map(
       e =>
-        `<div class=ev style="border-left:3px solid var(${EC[e.k]});padding-left:8px;margin:${margin}px 0">${e.t}` +
-        `${e.pid != null ? ` <button data-a=goto data-v=${e.pid}>View world</button>` : ''}</div>`
+        `<div class=ev style="border-left:3px solid var(${EVK[e.k][1]});padding-left:8px;margin:6px 0">${e.t}` +
+        `${e.pid != null ? ` <button data-a=goto data-v=${e.pid}>View world</button>` : ''}` +
+        `${e.fid != null && G.fl.some(f => f.id == e.fid) ? ` <button data-a=fs data-v=${e.fid}>View fleet</button>` : ''}</div>`
     )
     .join('');
 
-// The latest report, with earlier ones behind a show/hide button.
+// The latest report, with filters and earlier reports behind buttons.
 function pRep() {
   if (!G.reps.length) return '<p class=mu>No reports yet. A report appears here after each turn.</p>';
-  const one = r => evList(r.ev, 6) || '<p class=mu>Nothing to report this turn.</p>';
+  const one = r => {
+    const hidden = r.ev.filter(e => !shown(e.k)).length;
+    return (evList(r.ev) || '<p class=mu>Nothing to report this turn.</p>') +
+      (hidden ? `<p class=mu>${hidden} hidden by filters.</p>` : '');
+  };
   const [latest, ...older] = G.reps;
-  let s = `<h3>Turn ${latest.t} report</h3>` + one(latest);
+  let s = `<h3>Turn ${latest.t} report <button data-a=rfilt class="${G.repFilt ? 'on' : ''}">Filter</button></h3>`;
+  if (G.repFilt) {
+    s += '<p>' + EO.map(k => `<label style="margin-right:10px"><input type=checkbox data-a=rf data-v=${k} ${shown(k) ? 'checked' : ''}> ${EVK[k][0]}</label>`).join('') + '</p>';
+  }
+  s += one(latest);
   if (older.length) {
     s += `<p><button data-a=old class="${G.showOld ? 'on' : ''}">` +
       `${G.showOld ? 'Hide' : 'Show'} earlier reports (${older.length})</button></p>`;
@@ -443,8 +617,9 @@ function render() {
   const own = G.pl.filter(p => p.o == 0);
   $('#hud').textContent = `Turn ${G.turn}: ${own.length} worlds, ${own.reduce((a, p) => a + res(p), 0)} industry`;
 
+  const latest = G.reps[0] ? G.reps[0].ev.filter(e => shown(e.k)).length : null;
   const tabs = [
-    ['rep', 'Report' + (G.reps[0] ? ' (' + G.reps[0].ev.length + ')' : '')],
+    ['rep', 'Report' + (latest != null ? ' (' + latest + ')' : '')],
     ['planet', 'Planet'],
     ['fleet', 'Fleets'],
     ['emp', 'Empire'],
@@ -479,15 +654,8 @@ function render() {
     .join('');
   draw();
 
-  // Turn report pop-up (G.rp is never set to true at the moment, so this stays hidden).
-  const rp = $('#rp');
-  if (G.rp && G.ev.length && !G.over) {
-    rp.style.display = 'block';
-    rp.innerHTML =
-      `<div><h1>Turn ${G.turn} report</h1>` + evList(G.ev, 8) + '<button data-a=close class=on>Continue</button></div>';
-  } else rp.style.display = 'none';
-
   // Game over screen. The headline is the latest log line minus its "T12:" prefix.
+  $('#rp').style.display = 'none';
   if (G.over) {
     $('#ov').style.display = 'block';
     $('#ov').innerHTML =
@@ -498,7 +666,7 @@ function render() {
 
 // ---------- Event handling ----------
 
-// Every button with a data-a attribute is handled here; data-v / data-i carry its value.
+// Every element with a data-a attribute is handled here; data-v / data-i / data-k carry values.
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (!b || !G) return;
@@ -506,29 +674,42 @@ document.addEventListener('click', e => {
   const v = b.dataset.v;
   const P = G.P[0];
   const p = G.pl[G.sel];
+  const f = fl();
+
+  // Read the split selection (number boxes on the Ships sub-tab) as {designIndex: n}.
+  const picked = () => {
+    const c = {};
+    document.querySelectorAll('.spl').forEach(i => {
+      if (+i.value > 0) c[i.dataset.d] = +i.value;
+    });
+    return c;
+  };
 
   if (a == 'tab') {
     G.tab = v;
     G.arm = false;
+  } else if (a == 'sub') {
+    G.sub[b.dataset.k] = v;
+    G.scrollTop = true;
   } else if (a == 'aq') {
-    // Add to queue, but not more factories/mines than the population can run.
+    // Add to queue, but not more factories/mines/defenses than the population can run.
     const n = t => p.q.filter(i => i.t == t).length;
-    if ((v == 'fac' && p.fac + n('fac') >= slots(p)) || (v == 'mine' && p.mn + n('mine') >= slots(p))) {
-      log('Not enough population to run more.');
-    } else q(p, v, +b.dataset.i);
+    const full = t => (t == 'fac' ? p.fac : t == 'mine' ? p.mn : p.def || 0) + n(t) >= slots(p);
+    if (['fac', 'mine', 'def'].includes(v) && full(v)) log('Not enough population to run more.');
+    else q(p, v, +b.dataset.i);
   } else if (a == 'dq') p.q.splice(+v, 1);
   else if (a == 'qt') p.q.unshift(...p.q.splice(+v, 1)); // move to the front of the queue
-  else if (a == 'old') G.showOld = !G.showOld;
-  else if (a == 'ac') {
-    const f = fl();
-    if (f) f.ac = !f.ac;
-  }
   else if (a == 'qu' && +v > 0) {
     const i = +v;
     [p.q[i - 1], p.q[i]] = [p.q[i], p.q[i - 1]];
   } else if (a == 'qd' && +v < p.q.length - 1) {
     const i = +v;
     [p.q[i + 1], p.q[i]] = [p.q[i], p.q[i + 1]];
+  } else if (a == 'old') G.showOld = !G.showOld;
+  else if (a == 'rfilt') G.repFilt = !G.repFilt;
+  else if (a == 'rf') G.repShow[v] = !shown(v);
+  else if (a == 'ac') {
+    if (f) f.ac = !f.ac;
   } else if (a == 'fs') {
     G.fsel = +v;
     G.arm = false;
@@ -539,24 +720,16 @@ document.addEventListener('click', e => {
   } else if (a == 'goto') {
     G.sel = +v;
     G.tab = 'planet';
-    G.rp = false;
-  } else if (a == 'close') G.rp = false;
-  else if (a == 'arm') {
+  } else if (a == 'arm') {
     G.arm = !G.arm;
     G.hover = null;
   } else if (a == 'stop') {
     // Cancel the move: the fleet stays where it is (at a world, or in deep space).
-    const f = fl();
-    if (f) {
-      f.dest = null;
-      f.wp = null;
-      f.auto = null;
-    }
+    if (f) Object.assign(f, { dest: null, wp: null, auto: null, tgt: null });
   } else if (a == 'mkplan') {
     p.plan = defaultPlan();
     applyPlan(p);
-  }
-  else if (a == 'zi') G.z = Math.min(8, (G.z || 1) * 1.4);
+  } else if (a == 'zi') G.z = Math.min(8, (G.z || 1) * 1.4);
   else if (a == 'zo') {
     G.z = Math.max(1, (G.z || 1) / 1.4);
     if (G.z == 1) G.cx = G.cy = null;
@@ -565,7 +738,7 @@ document.addEventListener('click', e => {
     G.cx = G.cy = null;
   } else if (a == 'zc') {
     // Centre on the selected fleet (on the Fleets tab) or the selected planet.
-    const t = (G.tab == 'fleet' && G.fl.find(f => f.id == G.fsel)) || G.pl[G.sel];
+    const t = (G.tab == 'fleet' && G.fl.find(g => g.id == G.fsel)) || G.pl[G.sel];
     if (t) {
       G.cx = t.x;
       G.cy = t.y;
@@ -574,42 +747,62 @@ document.addEventListener('click', e => {
   } else if (a == 'lyo') G.lyo = !G.lyo;
   else if (a == 'ly') G.ly[v] = !G.ly[v];
   else if (a == 'auto') {
-    const f = fl();
     // Auto-scout outward from the destination, or from here (or the nearest world, in deep space).
     if (f) f.auto = v == 'off' ? null : f.dest != null ? f.dest : f.at != null ? f.at : nearestPlanet(f.wp || f).id;
-  } else if (a == 'col') colonize(fl());
-  else if (a == 'inv') invade(fl());
-  else if (a == 'det') {
-    // Split one ship of design v off into a new fleet.
-    const f = fl();
-    if (f && f.sh[v] > 0) {
-      f.sh[v]--;
-      const g = { id: G.nid++, o: 0, at: f.at, x: f.x, y: f.y, dest: null, sh: { [v]: 1 } };
-      G.fl.push(g);
+  } else if (a == 'col') colonize(f);
+  else if (a == 'inv') invade(f);
+  else if (a == 'split' || a == 'scrapsel') {
+    const g = f && splitFleet(f, picked());
+    if (g) {
       G.fsel = g.id;
-      tidy();
-    }
+      if (a == 'scrapsel') orderScrap(g);
+    } else return;
+  } else if (a == 'merge') {
+    const g = G.fl.find(x => x.id == +v);
+    if (f && g && samePlace(f, g)) mergeFleets(f, g);
+  } else if (a == 'scrap') {
+    if (f && !orderScrap(f)) log('No world to scrap it at.');
+  } else if (a == 'unscrap') {
+    if (f) Object.assign(f, { scrap: false, dest: null });
+  } else if (a == 'scanmode') {
+    if (f) f.scan = f.scan == 'active' ? 'passive' : 'active';
+  } else if (a == 'ic') {
+    // Toggle auto-intercept; the post is where the fleet is now.
+    if (f) f.ic = f.ic ? null : { r: 150, x: f.x, y: f.y, pid: f.at };
+    if (f && !f.ic) f.tgt = null;
   } else if (a == 'fld') P.fld = v;
+  else if (a == 'dsel') G.dsel = G.dsel == +v ? null : +v;
+  else if (a == 'arch') P.ds[+v].arch = true;
+  else if (a == 'unarch') P.ds[+v].arch = false;
   else if (a == 'save') {
     const s = G.dr.s.slice(0, HULLS[G.dr.h].s).filter(x => x && x != 'none');
     if (!s.length) return;
     P.ds.push({ n: esc($('#dn').value) || 'Design ' + (P.ds.length + 1), h: G.dr.h, s });
-  }
+    G.sub.design = 'list';
+  } else return;
   render();
 });
 
-// Sliders update live without a full re-render: research share, and star count on the start screen.
+// Sliders update live without a full re-render: research share, intercept range, star count.
 document.addEventListener('input', e => {
-  if (e.target.id == 'rng') {
-    G.P[0].pct = +e.target.value;
-    $('#pv').textContent = e.target.value + '%';
-  } else if (e.target.id == 'ns') {
-    setGalaxySize(+e.target.value);
+  const t = e.target;
+  if (t.id == 'rng') {
+    G.P[0].pct = +t.value;
+    $('#pv').textContent = t.value + '%';
+  } else if (t.id == 'icr') {
+    const f = fl();
+    if (f && f.ic) {
+      f.ic.r = +t.value;
+      $('#icv').textContent = t.value + ' ly';
+      draw();
+    }
+  } else if (t.id == 'ns') {
+    setGalaxySize(+t.value);
     $('#nsv').innerHTML = galaxySizeText();
   }
 });
 
-// Dropdowns and text boxes: design hull/parts, design names, fleet name.
+// Dropdowns and text boxes: design hull/parts, names, production plan settings.
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id == 'dh') {
@@ -621,8 +814,8 @@ document.addEventListener('change', e => {
     d.n = esc(t.value.trim()) || d.n;
   } else if (t.id == 'fn') {
     const f = fl();
-    if (f) f.name = esc(t.value.trim()) || undefined;
-  } else if (['plon', 'plmf', 'plsc', 'plg', 'pld'].includes(t.id)) {
+    if (f) f.name = esc(t.value.trim()) || f.name;
+  } else if (['plon', 'plmf', 'plsc', 'plg', 'pld', 'pldf'].includes(t.id)) {
     // Production plan settings for the selected world; changes apply to the queue right away.
     const p = G.pl[G.sel];
     const pl = p && p.plan;
@@ -631,6 +824,7 @@ document.addEventListener('change', e => {
     else if (t.id == 'plmf') pl.mf = t.checked;
     else if (t.id == 'plsc') pl.scan = +t.value;
     else if (t.id == 'plg') pl.guards = +t.value;
+    else if (t.id == 'pldf') pl.defs = +t.value;
     else pl.guardDesign = +t.value;
     applyPlan(p);
   } else return;
@@ -654,9 +848,9 @@ function intro() {
     'two rival empires. Hold half the worlds in the galaxy to win.</p>' +
     `<p class=mu>Galaxy size: <span id=nsv>${galaxySizeText()}</span></p>` +
     `<input type=range id=ns min=${MIN_STARS} max=${MAX_STARS} value=${NPL} style="width:100%" aria-label="Number of stars">` +
-    `<p class=mu>Pick your race to begin:</p>` +
+    `<p class=mu>Pick your race to begin:</p><div class=races>` +
     RACES.map(
       (r, i) => `<button class=r onclick="newGame(${i})"><b>${r.n}</b><br><span class=mu>${r.note}</span></button>`
     ).join('') +
-    '</div>';
+    '</div></div>';
 }

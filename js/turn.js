@@ -1,4 +1,4 @@
-// End-of-turn processing: growth, production, research, movement, battles, victory.
+// End-of-turn processing: orders, growth, production, research, movement, battles, victory.
 
 function endTurn() {
   if (G.over) return;
@@ -15,7 +15,29 @@ function endTurn() {
       if (t) f.dest = t.id;
       else {
         f.auto = null;
-        evt('move', fname(f) + ' has finished auto-scouting.', f.at);
+        evt('move', fname(f) + ' has finished auto-scouting.', f.at, f.id);
+      }
+    });
+
+  // Auto-intercept: fleets guarding a post chase the nearest enemy fleet you can see within
+  // range of the post, and return to the post when there's none.
+  G.fl
+    .filter(f => f.o == 0 && f.ic && !f.scrap)
+    .forEach(f => {
+      const post = f.ic;
+      const foe = G.fl
+        .filter(e => e.o != 0 && detFleet(e) > 0 && dist(e, post) <= post.r)
+        .sort((a, b) => dist(a, f) - dist(b, f))[0];
+      if (foe) {
+        if (f.tgt != foe.id) evt('move', `${fname(f)} is moving to intercept a ${NAMEP[foe.o]} fleet.`, null, f.id);
+        Object.assign(f, { tgt: foe.id, dest: null, wp: null });
+      } else {
+        f.tgt = null;
+        const home = post.pid != null ? f.at != post.pid : dist(f, post) > 1;
+        if (home && !moving(f)) {
+          if (post.pid != null) f.dest = post.pid;
+          else f.wp = { x: post.x, y: post.y };
+        }
       }
     });
 
@@ -24,8 +46,10 @@ function endTurn() {
   });
 
   // Every player's worlds: grow, mine, produce, research.
+  const idle = [];
   G.P.forEach((P, o) => {
     let tot = 0; // research points this turn
+    const before = o == 0 ? unlocked(P) : null;
     G.pl
       .filter(p => p.o == o)
       .forEach(p => {
@@ -38,20 +62,23 @@ function endTurn() {
         }
 
         // Mining.
-        for (let k = 0; k < 3; k++) p.s[k] += (p.mn * p.c[k]) / 100;
+        for (let k = 0; k < 3; k++) p.s[k] += (p.mn * p.c[k] * P.r.mine) / 100;
 
-        // Split resources between research and production.
+        // Split resources between research and production (plus any scrapping credit).
         const r = res(p);
         const rs = Math.floor((r * P.pct) / 100);
         tot += rs;
-        let av = r - rs;
+        let av = r - rs + (p.credit || 0);
+        p.credit = 0;
 
         // Your worlds' production plans top up their queues (before and after building).
         if (o == 0) applyPlan(p);
 
         // Pay into the queue in order; finish as many items as can be afforded.
+        // Colony ships also need colonists: the world must keep MIN_POP_LEFT k after they board.
         while (p.q.length) {
           const it = p.q[0];
+          const colonists = it.t == 'ship' ? ds(P, P.ds[it.d]).col : 0;
           let done = true;
           for (let k = 0; k < 4; k++) {
             const pay = Math.min(it.rem[k], k ? p.s[k - 1] : av);
@@ -61,41 +88,59 @@ function endTurn() {
             if (it.rem[k] > 1e-9) done = false;
           }
           if (!done) break;
+          if (colonists && p.pop - colonists < MIN_POP_LEFT) {
+            if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting for ${colonists}k colonists (the world needs ${colonists + MIN_POP_LEFT}k).`, p.id);
+            break;
+          }
           p.q.shift();
           if (it.t == 'fac') p.fac++;
           else if (it.t == 'mine') p.mn++;
+          else if (it.t == 'def') p.def = (p.def || 0) + 1;
           else if (it.t == 'scan') p.sc = it.lv;
           else {
-            const nf = addFleet(o, p.id, { [it.d]: 1 });
-            if (o == 0) evt('built', it.l + ' completed at ' + p.n + ' (in ' + fname(nf) + ').', p.id);
+            // Colony ships always form their own fleet.
+            p.pop -= colonists;
+            const nf = addFleet(o, p.id, { [it.d]: 1 }, colonists > 0);
+            if (o == 0) evt('built', it.l + ' completed at ' + p.n + ' (in ' + fname(nf) + ').', p.id, nf.id);
           }
           if (o == 0 && it.t != 'ship') log(p.n + ' built: ' + it.l);
         }
 
-        // Warn you about empty queues, or ones about to run dry.
+        // Warn you about empty queues (every turn), or ones about to run dry.
         if (o == 0) {
           applyPlan(p);
           const a = r * (1 - P.pct / 100);
           const it = p.q[0];
-          if (!p.q.length) evt('warn', 'Production queue empty at ' + p.n + '.', p.id);
+          if (!p.q.length) idle.push(p);
           else if (p.q.length == 1 && it.rem.every((v, k) => v <= (k ? p.s[k - 1] : a) + 1e-9)) {
             evt('warn', 'Last item at ' + p.n + ' (' + it.l + ') completes next turn; queue will then be empty.', p.id);
           }
         }
       });
 
+    // Research. Report what a breakthrough unlocks.
     P.pts += tot;
     const c = rc(P.t[P.fld]);
     if (P.pts >= c) {
       P.pts -= c;
       P.t[P.fld]++;
-      if (o == 0) evt('research', FLD[P.fld] + ' research reached level ' + P.t[P.fld] + '.');
+      if (o == 0) {
+        const fresh = unlocked(P).filter(x => !before.includes(x));
+        evt(
+          'research',
+          `<b>${FLD[P.fld]} research reached level ${P.t[P.fld]}.</b>` +
+            (fresh.length ? ` <b class=r0>New: ${fresh.join(', ')}.</b>` : '')
+        );
+      }
     }
   });
+  idle.forEach(p => evt('warn', 'Production queue empty at ' + p.n + '.', p.id));
 
-  // Move fleets toward their destinations.
-  // A planet destination puts the fleet "at" that planet; a point in space leaves it in deep space.
-  G.fl.forEach(f => {
+  // Move fleets toward their destinations; interceptors move last so they chase where their
+  // target ended up. A planet destination puts the fleet "at" that planet; a point in space
+  // leaves it in deep space; reaching an intercept target puts it right on top of that fleet.
+  const order = [...G.fl.filter(f => f.tgt == null), ...G.fl.filter(f => f.tgt != null)];
+  order.forEach(f => {
     const t = target(f);
     if (!t) return;
     const s = fs(f).spd;
@@ -103,15 +148,20 @@ function endTurn() {
     if (d <= s) {
       f.x = t.x;
       f.y = t.y;
-      if (f.dest != null) {
+      const kind = f.auto != null ? 'automove' : 'move';
+      if (f.tgt != null) {
+        f.at = t.at;
+        f.tgt = null;
+        if (f.o == 0) evt('move', `${fname(f)} caught the ${NAMEP[t.o]} fleet it was intercepting.`, nearestPlanet(f).id, f.id);
+      } else if (f.dest != null) {
         f.at = t.id;
         f.dest = null;
-        if (f.o == 0) evt('move', fname(f) + ' (' + desc(f) + ') arrived at ' + t.n + '.', t.id);
+        if (f.o == 0) evt(kind, fname(f) + ' (' + desc(f) + ') arrived at ' + t.n + '.', t.id, f.id);
       } else {
         f.at = null;
         f.wp = null;
         const n = nearestPlanet(f);
-        if (f.o == 0) evt('move', fname(f) + ' (' + desc(f) + ') reached its position in deep space near ' + n.n + '.', n.id);
+        if (f.o == 0) evt(kind, fname(f) + ' (' + desc(f) + ') reached its position in deep space near ' + n.n + '.', n.id, f.id);
       }
     } else {
       f.x += ((t.x - f.x) / d) * s;
@@ -121,6 +171,20 @@ function endTurn() {
   });
 
   G.pl.forEach(battle);
+  spaceBattles();
+
+  // Scrapping: fleets ordered to scrap are dismantled once idle at one of their owner's worlds.
+  G.fl
+    .filter(f => f.scrap && f.at != null && !moving(f) && G.pl[f.at].o == f.o)
+    .forEach(f => {
+      const p = G.pl[f.at];
+      const v = scrapValue(f);
+      p.credit = (p.credit || 0) + v[0];
+      for (let k = 0; k < 3; k++) p.s[k] += v[k + 1];
+      if (f.o == 0) evt('scrap', `${fname(f)} (${desc(f)}) was dismantled at ${p.n}, recovering ${cf(v)}.`, p.id);
+      f.sh = {};
+    });
+  tidy();
 
   // Auto-colonize: your colony fleets flagged to settle on arrival try it once they're parked
   // at a world (after any battle there). The flag is cleared either way.
@@ -131,11 +195,13 @@ function endTurn() {
       const p = G.pl[f.at];
       const name = fname(f);
       const why = colonize(f);
-      if (why) evt('warn', name + ' could not colonize ' + p.n + ': ' + why, p.id);
-      else evt('built', name + ' founded a colony at ' + p.n + '.', p.id);
+      if (why) evt('warn', name + ' could not colonize ' + p.n + ': ' + why, p.id, G.fl.includes(f) ? f.id : null);
+      else evt('colony', name + ' founded a colony at ' + p.n + '.', p.id);
     });
 
   scan();
+  aiScan(1);
+  aiScan(2);
 
   // Victory: WIN worlds (half the galaxy), or no rival has worlds or colony ships left.
   const cnt = [0, 1, 2].map(o => G.pl.filter(p => p.o == o).length);
