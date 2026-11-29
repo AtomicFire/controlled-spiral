@@ -33,7 +33,7 @@ const HULL_ORDER = [0, 3, 1, 2, 4, 5];
 
 // Fleet command: a player's ships may use at most CP_BASE + CP_PER_LEVEL x Logistics level
 // command points. A ship that would go over the limit waits in the queue.
-const CP_BASE = 16;
+const CP_BASE = 40;
 const CP_PER_LEVEL = 10;
 
 // Game pace. The base pace is slow: ship speed, population growth and research are divided by

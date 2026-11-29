@@ -60,8 +60,10 @@ function endTurn() {
     });
 
   // Your fleets with no weapons (scouts, colony ships) don't linger at hostile worlds: an enemy
-  // world, or one with armed enemy ships. They head for your nearest world (or, failing that, the
-  // nearest world you know to be unclaimed). Colony fleets ordered to invade or settle stay.
+  // world, or one with armed enemy ships. Scouts carry on scouting: they head for the nearest
+  // world you haven't surveyed that isn't known to be hostile. Colony ships (and scouts with
+  // nothing left to explore) head for your nearest world, or failing that the nearest world you
+  // know to be unclaimed. Colony fleets ordered to invade or settle stay.
   G.fl
     .filter(f => f.o == 0 && f.at != null && !moving(f) && fs(f).atk == 0 && !f.scrap)
     .forEach(f => {
@@ -71,10 +73,14 @@ function endTurn() {
       const staying = (f.inv || f.ac) && !armedFoes && !p.def;
       if (!(armedFoes || enemyWorld) || staying || (f.auto != null && f.autoLive)) return;
       const near = list => list.sort((a, b) => dist(a, f) - dist(b, f))[0];
-      const safe = near(G.pl.filter(q => q.o == 0)) || near(G.pl.filter(q => q.id != p.id && q.k && q.k.o < 0));
+      const hostile = q => (q.k && q.k.o > 0) || G.fl.some(g => g.o != 0 && g.at == q.id && fs(g).atk > 0 && detFleet(g) > 0);
+      const taken = q => G.fl.some(g => g != f && g.o == 0 && g.dest == q.id);
+      const explore = !fs(f).col && near(G.pl.filter(q => q.id != p.id && !surveyed(q) && !hostile(q) && !taken(q)));
+      const safe = explore || near(G.pl.filter(q => q.o == 0)) || near(G.pl.filter(q => q.id != p.id && q.k && q.k.o < 0));
       if (!safe) return;
       f.dest = safe.id;
-      evt('move', `${fname(f)} has no weapons, so it is leaving hostile ${p.n} for ${safe.n}.`, p.id, f.id);
+      const why = explore ? `to scout ${safe.n} instead` : `for ${safe.n}`;
+      evt('move', `${fname(f)} has no weapons, so it is leaving hostile ${p.n} ${why}.`, p.id, f.id);
     });
 
   G.P.forEach((P, o) => {
