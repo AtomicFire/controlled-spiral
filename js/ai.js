@@ -69,7 +69,7 @@ function aiPlay(o) {
       else if (scouts < 1 && unsurveyed.length && r < 0.7) q(p, 'ship', 0);
       else if (G.turn > 2 && r < 0.8 && colonyFleets < 2 && (goodTargets.length || sieges.length) && p.pop > 100) q(p, 'ship', 1);
       else if (nextScan && r < 0.85) q(p, 'scan', nextScan);
-      else if (p.def < Math.min(3 + Math.floor(G.turn / 30), slots(p)) && r < 0.9) q(p, 'def');
+      else if (p.def < Math.min(3 + Math.floor(G.turn / 30), defCap(p)) && r < 0.9) q(p, 'def');
       else if (G.turn > 6) q(p, 'ship', P.war[rr(0, P.war.length)]);
     });
 

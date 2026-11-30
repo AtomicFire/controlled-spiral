@@ -31,10 +31,13 @@ const HULLS = [
 // Hull indexes from smallest to largest, for listing designs.
 const HULL_ORDER = [0, 3, 1, 2, 4, 5];
 
-// Fleet command: a player's ships may use at most CP_BASE + CP_PER_LEVEL x Logistics level
-// command points. A ship that would go over the limit waits in the queue.
-const CP_BASE = 40;
-const CP_PER_LEVEL = 10;
+// Fleet command: a player's ships may use at most CP_BASE command points, plus CP_PER_WORLD per
+// world held, plus 1 per CP_FACTORIES factories, plus CP_PER_LEVEL per Logistics level (see
+// cpCap in state.js). A ship that would go over the limit waits in the queue.
+const CP_BASE = 60;
+const CP_PER_WORLD = 5;
+const CP_FACTORIES = 10; // factories (across all your worlds) per extra command point
+const CP_PER_LEVEL = 30;
 
 // Game pace. The base pace is slow: ship speed, population growth and research are divided by
 // SLOW. The start screen has a multiplier for each (G.speed), e.g. to test at a fast pace.
@@ -217,6 +220,9 @@ const DEFS = [
   { n: 'Nova bastion', req: { w: 9, a: 8 }, atk: 50, hp: 200 },
 ];
 const DEF_COST = [14, 2, 1, 1];
+// Defense limit per world (see defCap in state.js): 1 per DEF_PER_POP k people + 1 per DEF_PER_FAC factories.
+const DEF_PER_POP = 30;
+const DEF_PER_FAC = 10;
 const FAC_COST = [8, 1, 0, 0];
 const MINE_COST = [5, 0, 0, 0];
 
@@ -227,7 +233,7 @@ const FLD_INFO = {
   a: 'Ship and defense armor +12% per level. Unlocks better armor, shields and deflectors, tougher defenses, and the Battleship and Dreadnought hulls.',
   e: 'Goods output +8% per level on every world. Unlocks the Habitat module (50k colonists).',
   s: 'Planetary scanner range +5% and fleet scanner range +15 ly per level; each level cuts enemy stealth by 5% and widens fleet scanners’ full-detail zone. Unlocks better scanners; from Penetrating scanners (level 5), worlds can be surveyed from a distance.',
-  l: `Fleet command: each level raises your command point limit by ${CP_PER_LEVEL} (from ${CP_BASE}), so you can field more and bigger ships.`,
+  l: `Fleet command: each level raises your command point limit by ${CP_PER_LEVEL}, so you can field more and bigger ships. (The limit starts at ${CP_BASE}, plus ${CP_PER_WORLD} per world you hold and 1 per ${CP_FACTORIES} factories.)`,
   c: 'Cloaks give +4% more stealth per level. Unlocks jammers (1), cloaks (2), blackout jammers (4) and phase cloaks (5).',
 };
 

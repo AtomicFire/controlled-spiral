@@ -92,6 +92,7 @@ function endTurn() {
   G.P.forEach((P, o) => {
     let tot = 0; // research points this turn
     const before = o == 0 ? unlocked(P) : null;
+    const cpWaiting = []; // your ships held back by the command limit, reported together
     G.pl
       .filter(p => p.o == o)
       .forEach(p => {
@@ -138,8 +139,8 @@ function endTurn() {
             break;
           }
           const cp = it.t == 'ship' ? HULLS[P.ds[it.d].h].cp : 0;
-          if (cp && cpUsed(o) + cp > cpCap(P)) {
-            if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting: your fleet is at its command limit (${cpUsed(o)} of ${cpCap(P)} points; it needs ${cp}). Research Logistics, or scrap ships.`, p.id);
+          if (cp && cpUsed(o) + cp > cpCap(o)) {
+            if (o == 0) cpWaiting.push(`${it.l} at ${p.n}`);
             break;
           }
           p.q.shift();
@@ -156,6 +157,11 @@ function endTurn() {
           if (o == 0 && it.t != 'ship') log(p.n + ' built: ' + it.l);
         }
 
+        // Goods the queue couldn't use this turn (nothing left to build, or items waiting on
+        // minerals, colonists or command points) go to research instead of being wasted.
+        p.spare = Math.max(0, av);
+        tot += p.spare;
+
         // Warn you about empty queues (every turn), and the turn before a queue runs dry
         // (unless the world's production plan will top it up).
         if (o == 0) {
@@ -167,6 +173,10 @@ function endTurn() {
           }
         }
       });
+
+    if (cpWaiting.length) {
+      evt('warn', `Waiting for command points (${cpUsed(0)} of ${cpCap(0)} used): ${cpWaiting.join(', ')}. These are paid for and will launch when there's room; research Logistics, colonise more worlds or scrap ships.`);
+    }
 
     // Research: most goes to the focus field, the rest is shared by the others. Report what
     // each breakthrough unlocks.

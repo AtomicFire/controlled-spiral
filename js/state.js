@@ -55,7 +55,16 @@ const hab = (o, p) => {
   return Math.max(0, Math.round(100 - (Math.abs(p.temp - P.temp) + Math.abs(p.grav - P.grav)) * P.r.tol));
 };
 
-const slots = p => Math.floor(p.pop / 10); // max factories, mines, and defenses
+const slots = p => Math.floor(p.pop / 10); // factories and mines the population can run
+
+// Factories and mines beyond what the population can run (e.g. after colonists left or people
+// were killed) stand idle until the population grows back.
+const workingFac = p => Math.min(p.fac, slots(p));
+const workingMines = p => Math.min(p.mn, slots(p));
+
+// Most defenses a world can build and man: 1 per DEF_PER_POP k people plus 1 per DEF_PER_FAC
+// working factories (at least 1).
+const defCap = p => Math.max(1, Math.floor(p.pop / DEF_PER_POP + workingFac(p) / DEF_PER_FAC));
 const cap = p => hab(p.o, p) * 10; // max population
 
 // Refining: factories turn surplus minerals (above REFINE_RESERVE of a kind) into goods.
@@ -63,19 +72,19 @@ const cap = p => hab(p.o, p) * 10; // max population
 function refine(p, s = p.s) {
   const spare = s.map(v => Math.max(0, v - REFINE_RESERVE));
   const tot = spare.reduce((a, b) => a + b, 0);
-  const units = Math.min(tot, p.fac * REFINE_PER_FAC);
+  const units = Math.min(tot, workingFac(p) * REFINE_PER_FAC);
   return { goods: units * REFINE_GOODS, take: spare.map(v => (tot ? (units * v) / tot : 0)) };
 }
 
 // Goods made per turn: from population and factories, plus refined minerals.
 const baseGoods = p => {
   const P = G.P[p.o];
-  return (p.pop / 25 + p.fac * 0.8) * P.r.econ * (1 + 0.08 * P.t.e);
+  return (p.pop / 25 + workingFac(p) * 0.8) * P.r.econ * (1 + 0.08 * P.t.e);
 };
 const res = p => Math.floor(baseGoods(p) + refine(p).goods);
 
 // Minerals mined per turn at world p, [transition, noble, light].
-const mined = p => p.c.map(c => (p.mn * c * G.P[p.o].r.mine) / 100);
+const mined = p => p.c.map(c => (workingMines(p) * c * G.P[p.o].r.mine) / 100);
 
 // How player P's research is split between fields: focus% to the focus field, the rest equally.
 function researchShare(P) {
@@ -150,7 +159,13 @@ const pace = k => ((G && G.speed && G.speed[k]) || 1) / SLOW;
 // Command points: player o's ships in service (colony hulls are exempt), and its limit.
 const cpUsed = o =>
   G.fl.filter(f => f.o == o).reduce((a, f) => a + Object.entries(f.sh).reduce((b, [d, n]) => b + HULLS[G.P[o].ds[d].h].cp * n, 0), 0);
-const cpCap = P => CP_BASE + CP_PER_LEVEL * (P.t.l || 0);
+// The limit: CP_BASE, plus CP_PER_WORLD per world held, plus 1 per CP_FACTORIES factories across
+// all worlds, plus CP_PER_LEVEL per Logistics level.
+const cpCap = o => {
+  const own = G.pl.filter(p => p.o == o);
+  const fac = own.reduce((a, p) => a + p.fac, 0);
+  return CP_BASE + CP_PER_WORLD * own.length + Math.floor(fac / CP_FACTORIES) + CP_PER_LEVEL * (G.P[o].t.l || 0);
+};
 
 // Damage fleet f's ships of design d carry (armor points lost, shared among them).
 const dmgOf = (f, d) => (f.dmg && f.dmg[d]) || 0;
@@ -1007,7 +1022,7 @@ function applyPlan(p) {
     const mf = nextMF();
     const wantScan = pl.scan && bestScanner(P) > (p.sc || 1) && !queued('scan');
     const defs = p.def + queued('def');
-    const wantDef = defs < (pl.defs || 0) && defs < room;
+    const wantDef = defs < (pl.defs || 0) && defs < defCap(p);
     const wantGuard = guardsHere + guardsQueued() < pl.guards;
     if (mf && early) q(p, mf);
     else if (wantScan) q(p, 'scan', bestScanner(P));

@@ -155,6 +155,9 @@ function pPlanet() {
   return `<h3>${p.n}${worldTag(p)}</h3>` + tabs + body;
 }
 
+// "50 / 30 (20 idle)": how many there are against how many the population can run.
+const idleText = (n, room) => (n > room ? `${n} / ${room} <span class=bd>(${n - room} idle)</span>` : `${n} / ${room}`);
+
 function planetInfo(p) {
   const h = hab(0, p);
   const f = fl();
@@ -191,12 +194,12 @@ function planetInfo(p) {
       ['Economy', [
         ['Population', `${R0(p.pop)}k of ${cap(p)}k`],
         ['Goods', `${res(p)} per turn`],
-        ['Factories', `${p.fac} / ${m}`],
-        ['Mines', `${p.mn} / ${m}`],
+        ['Factories', idleText(p.fac, m)],
+        ['Mines', idleText(p.mn, m)],
         ['Stockpile', cf(p.s, 1, Math.floor)],
       ]],
       ['Defense', [
-        ['Defenses', `${p.def || 0} / ${m} (${defTier(G.P[0]).n})`],
+        ['Defenses', `${p.def || 0} / ${defCap(p)} (${defTier(G.P[0]).n})`],
         ['Their attack / armor', `${R0((p.def || 0) * D.atk)} / ${R0((p.def || 0) * D.hp)}`],
         ['Scanner', `${SCN[p.sc || 1].n}, ${R0(psr(p))} ly`],
         ['Identifies within', R0(psr(p) * scanShare(p)) + ' ly'],
@@ -242,11 +245,12 @@ function planetProd(p) {
     ['This world', [
       ['Population', `${R0(p.pop)}k of ${cap(p)}k`],
       ['Goods for production', `<span class=r0>${a}</span> per turn` + (rf.goods >= 0.5 ? ` <span class=mu>(${R0(rf.goods)} refined)</span>` : '')],
-      ['Factories / mines', `${p.fac} / ${p.mn} <span class=mu>(room for ${slots(p)} each)</span>`],
+      ['Factories / mines', `${p.fac} / ${p.mn} <span class=mu>(room for ${slots(p)} each)</span>` + (p.fac > slots(p) || p.mn > slots(p) ? ' <span class=bd>some idle</span>' : '')],
+      ['Defenses', `${p.def || 0} <span class=mu>(room for ${defCap(p)})</span>`],
     ]],
     ['Mineral stockpile', RES.slice(1).map((n, k) => [n, `<span class=r${k + 1}>${Math.floor(p.s[k])}</span> <span class=mu>(+${(gain[k] - rf.take[k]).toFixed(1)}/turn)</span>`])],
   ]);
-  s += `<p class=mu>${KEY}. Goods come from population and factories each turn; factories also refine minerals above ${REFINE_RESERVE} of a kind into goods. Minerals come from this world's stockpile.</p>`;
+  s += `<p class=mu>${KEY}. Goods come from population and factories each turn; factories also refine minerals above ${REFINE_RESERVE} of a kind into goods. Minerals come from this world's stockpile. Goods the queue can't use go to research.${p.spare >= 1 ? ` <b>Last turn ${Math.floor(p.spare)} went to research.</b>` : ''}</p>`;
 
   const sim = qsim(p);
   const NM = RES_SHORT;
@@ -279,7 +283,7 @@ function planetProd(p) {
 
   // Add buttons in their own column, so they stay put as the queue grows.
   let add =
-    `<p class=mu>Command points: <b>${cpUsed(0)} / ${cpCap(P)}</b></p>` +
+    `<p class=mu>Command points: <b>${cpUsed(0)} / ${cpCap(0)}</b></p>` +
     '<button data-a=aq data-v=fac>+ Factory</button><button data-a=aq data-v=mine>+ Mine</button>' +
     `<button data-a=aq data-v=def>+ Defense (${defTier(P).n}) ${cf(DEF_COST)}</button>` +
     activeDesigns()
@@ -621,7 +625,7 @@ function empWorlds() {
   return (
     `<p>${own.length} worlds, ${R0(sum(p => p.pop))}k population, ${sum(res)} goods per turn. ` +
     `Minerals (${MINERALS}) ${cf([0, 1, 2].map(k => sum(p => p.s[k])), 1, Math.floor)}. ` +
-    `${mf.length} fleets, ${mf.reduce((a, f) => a + fs(f).n, 0)} ships, ${cpUsed(0)} of ${cpCap(G.P[0])} command points.</p>` +
+    `${mf.length} fleets, ${mf.reduce((a, f) => a + fs(f).n, 0)} ships, ${cpUsed(0)} of ${cpCap(0)} command points.</p>` +
     own
       .map(
         p =>
@@ -847,7 +851,7 @@ function statsPanel() {
     cell('Worlds', `${own.length} <span class=mu>/ ${WIN}</span>`, 'Worlds you hold / worlds needed to win') +
     cell('Goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'Goods made per turn') +
     cell('Minerals', cf(minerals, 1, Math.floor), `Minerals stockpiled (${MINERALS})`) +
-    cell('Command', `${cpUsed(0)} <span class=mu>/ ${cpCap(P)}</span>`, 'Command points used / limit', bar(cpUsed(0) / cpCap(P))) +
+    cell('Command', `${cpUsed(0)} <span class=mu>/ ${cpCap(0)}</span>`, 'Command points used / limit', bar(cpUsed(0) / cpCap(0))) +
     cell(`${FLD[P.fld]} ${P.t[P.fld] + 1}`, left != null ? turnsText(left) : 'no research', 'Research focus: next level', bar(P.rp[P.fld] / need)) +
     '</div>'
   );
@@ -996,11 +1000,28 @@ function renderDetail() {
   G.scrollTop = false;
 }
 
+// Feedback after a click: briefly flash the button that was pressed (found again by its data
+// attributes, since the panels were redrawn) and any item just added to a production queue.
+function flashFeedback() {
+  const f = G.flash;
+  G.flash = null;
+  if (f) {
+    const sel = `[data-a="${f.a}"]` + (f.v != null ? `[data-v="${CSS.escape(f.v)}"]` : '') + (f.i != null ? `[data-i="${CSS.escape(f.i)}"]` : '');
+    document.querySelectorAll(sel).forEach(el => el.classList.add('flash'));
+  }
+  if (G.flashRow != null) {
+    const rows = document.querySelectorAll('.pq .row');
+    if (rows[G.flashRow]) rows[G.flashRow].classList.add('flash-row');
+    G.flashRow = null;
+  }
+}
+
 function render() {
   if (G.tab != G.shownTab) G.dOpen = true; // switching screens shows the panel
   renderDetail();
   for (const id in PANELS) $('#' + id).innerHTML = PANELS[id]();
   draw();
+  flashFeedback();
 
   // Battle summary, game menu and game-over screens.
   const bat = G.bview != null && G.bat.find(b => b.id == G.bview);
@@ -1122,9 +1143,13 @@ document.addEventListener('click', e => {
   } else if (a == 'aq') {
     // Add to queue, but not more factories/mines/defenses than the population can run.
     const n = t => p.q.filter(i => i.t == t).length;
-    const full = t => (t == 'fac' ? p.fac : t == 'mine' ? p.mn : p.def || 0) + n(t) >= slots(p);
-    if (['fac', 'mine', 'def'].includes(v) && full(v)) log('Not enough population to run more.');
-    else q(p, v, +b.dataset.i);
+    const limit = t => (t == 'def' ? defCap(p) : slots(p));
+    const full = t => (t == 'fac' ? p.fac : t == 'mine' ? p.mn : p.def || 0) + n(t) >= limit(t);
+    if (['fac', 'mine', 'def'].includes(v) && full(v)) log(v == 'def' ? 'This world can\'t man any more defenses yet.' : 'Not enough population to run more.');
+    else {
+      q(p, v, +b.dataset.i);
+      G.flashRow = p.q.length - 1; // highlight the new queue item
+    }
   } else if (a == 'dq') p.q.splice(+v, 1);
   else if (a == 'qclear') p.q = [];
   else if (a == 'menu') {
@@ -1264,6 +1289,8 @@ document.addEventListener('click', e => {
     G.dr = { h: 1, s: ['eng', 'beam', 'arm', 'none'] };
     G.sub.design = 'list';
   } else return;
+  // The panels are redrawn, so the clicked button is a new element: flash it after rendering.
+  G.flash = { a, v, i: b.dataset.i };
   render();
 });
 
