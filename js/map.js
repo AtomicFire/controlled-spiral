@@ -439,8 +439,10 @@ function placeLabels(x, labels, pr, groups, extra = []) {
 // traced where the depth crosses zero (marching squares, with interpolation, so they're smooth);
 // the fill is a small image of the depths, scaled up with smoothing, so its edge is soft.
 const TERR_CELL = 8;
-const TERR_REACH = 120; // ly at which a world's influence fades to zero
-const TERR_LEVEL = 0.36; // influence needed to count as territory (a lone world: about 70 ly)
+// A longer reach with a higher threshold keeps a lone world's territory the same size but makes
+// groups of worlds add up to more: two worlds together reach about 100 ly instead of 70.
+const TERR_REACH = 150; // ly at which a world's influence fades to zero
+const TERR_LEVEL = 0.6; // influence needed to count as territory (a lone world: about 70 ly)
 let TERR = { key: null };
 
 // A world's influence at distance d: 1 at the world, easing smoothly to 0 at TERR_REACH.
@@ -579,7 +581,7 @@ function drawTerritory(x, r, sc, css) {
       const im = g.createImageData(T.nx, T.ny);
       const [cr, cg, cb] = [1, 3, 5].map(k => parseInt(col.slice(k, k + 2), 16));
       for (let k = 0; k < t.depth.length; k++) {
-        const a = Math.max(0, Math.min(1, t.depth[k] / 0.25));
+        const a = Math.max(0, Math.min(1, t.depth[k] / 0.35));
         im.data[k * 4] = cr;
         im.data[k * 4 + 1] = cg;
         im.data[k * 4 + 2] = cb;
