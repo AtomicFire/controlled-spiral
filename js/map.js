@@ -868,15 +868,18 @@ function zoomAt(sx, sy, z) {
   const wx = (px - G.ox) / G.sc; // galaxy point under the cursor before zooming
   const wy = (py - G.oy) / G.sc;
   G.z = Math.max(1, Math.min(8, z));
-  if (G.z == 1) {
-    G.cx = G.cy = null;
-  } else {
-    const v = mapView(r);
-    const sc = Math.min(v.w / GW, v.h / GH) * G.z;
-    G.cx = wx - (px - v.x) / sc;
-    G.cy = wy - (py - v.y) / sc;
-  }
+  // Keep the point under the cursor in place (even at full zoom-out, so the view never jumps
+  // back to the centre; the Fit button does that).
+  const v = mapView(r);
+  const sc = Math.min(v.w / GW, v.h / GH) * G.z;
+  setCentre(wx - (px - v.x) / sc, wy - (py - v.y) / sc);
   draw();
+}
+
+// Move the view's centre, keeping it within the galaxy so you can't lose the map off-screen.
+function setCentre(x, y) {
+  G.cx = Math.max(0, Math.min(GW, x));
+  G.cy = Math.max(0, Math.min(GH, y));
 }
 
 // Drag to pan, pinch or mouse wheel to zoom.
@@ -906,8 +909,18 @@ function zoomAt(sx, sy, z) {
     cv.setPointerCapture(e.pointerId);
   });
 
+  // Forget any drag in progress (e.g. if the window changed size and the button release was
+  // missed), so a later mouse move can't jump the view from a stale starting point.
+  const reset = () => {
+    for (const k in pts) delete pts[k];
+    dr = null;
+  };
+  addEventListener('resize', reset);
+  addEventListener('blur', reset);
+
   cv.addEventListener('pointermove', e => {
     if (!dr || !G || !pts[e.pointerId]) return;
+    if (e.pointerType == 'mouse' && e.buttons == 0) return reset(); // no button held: not a drag
     pts[e.pointerId] = [e.clientX, e.clientY];
     const k = Object.keys(pts);
     if (k.length == 2) {
@@ -923,8 +936,7 @@ function zoomAt(sx, sy, z) {
     } else if (dr.m || Math.hypot(e.clientX - dr.x, e.clientY - dr.y) > 6) {
       // Pan (only once the pointer has moved more than 6px, so taps still work).
       dr.m = 1;
-      G.cx = dr.cx - (e.clientX - dr.x) / G.sc;
-      G.cy = dr.cy - (e.clientY - dr.y) / G.sc;
+      setCentre(dr.cx - (e.clientX - dr.x) / G.sc, dr.cy - (e.clientY - dr.y) / G.sc);
       draw();
     }
   });

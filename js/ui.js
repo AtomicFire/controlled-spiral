@@ -1193,8 +1193,7 @@ document.addEventListener('click', e => {
     applyPlan(p);
   } else if (a == 'zi') G.z = Math.min(8, (G.z || 1) * 1.4);
   else if (a == 'zo') {
-    G.z = Math.max(1, (G.z || 1) / 1.4);
-    if (G.z == 1) G.cx = G.cy = null;
+    G.z = Math.max(1, (G.z || 1) / 1.4); // keeps the current centre; Fit recentres
   } else if (a == 'zf') {
     G.z = 1;
     G.cx = G.cy = null;
@@ -1324,7 +1323,16 @@ document.addEventListener('change', e => {
   render();
 });
 
-addEventListener('resize', () => G && draw());
+// On resize, redraw everything (panels can change layout, e.g. phone to desktop), once per frame.
+let resizing = false;
+addEventListener('resize', () => {
+  if (!G || resizing) return;
+  resizing = true;
+  requestAnimationFrame(() => {
+    resizing = false;
+    render();
+  });
+});
 
 // Esc cancels picking a destination, or else deselects (closes the selection card), or closes
 // the battle summary / game menu. Ignored while typing in a text box.
