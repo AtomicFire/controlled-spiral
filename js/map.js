@@ -25,6 +25,26 @@ function mapView(r) {
   return { x: l + w / 2, y: t + h / 2, w, h };
 }
 
+// The map is always drawn on black space, so it uses its own fixed (dark) palette rather than
+// the page's light/dark theme colours.
+const MAP_COL = {
+  '--tx': '#dfe6ff', '--mu': '#8a94c0', '--un': '#6b76a8', '--ok': '#58d68d', '--bad': '#e5604d',
+  '--rs': '#f2d64b', '--p0': '#4fd1c5', '--p1': '#f6ad55', '--p2': '#fc6f8f',
+};
+const mc = n => MAP_COL[n] || n;
+
+// Faint background stars, fixed for each galaxy (worked out from its rotation, not saved).
+let SPECKS = { key: null, list: [] };
+function specks() {
+  if (SPECKS.key === GAL.rot) return SPECKS.list;
+  let seed = Math.floor((GAL.rot || 1) * 1e6) || 1;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const list = [];
+  for (let i = 0; i < 420; i++) list.push({ x: (rnd() * 1.6 - 0.3) * GW, y: (rnd() * 1.6 - 0.3) * GH, a: 0.12 + rnd() * 0.4, s: rnd() < 0.85 ? 1 : 1.6 });
+  SPECKS = { key: GAL.rot, list };
+  return list;
+}
+
 function draw() {
   const c = $('#cv');
   const r = c.getBoundingClientRect();
@@ -36,21 +56,22 @@ function draw() {
 
   const L = G.ly;
   const v = mapView(r);
-  const sc = Math.min(v.w / GW, v.h / GH) * (G.z || 1);
+  const z = G.z || 1;
+  const sc = Math.min(v.w / GW, v.h / GH) * z;
   G.sc = sc;
   G.ox = v.x - (G.cx == null ? GW / 2 : G.cx) * sc;
   G.oy = v.y - (G.cy == null ? GH / 2 : G.cy) * sc;
 
   const X = v => G.ox + v * sc; // galaxy -> screen
   const Y = v => G.oy + v * sc;
-  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const sf = G.fl.find(f => f.id == G.fsel);
   const sp = G.pl[G.sel];
+  const pr = 3.2 * Math.min(1.8, Math.sqrt(z)); // planet radius grows a little as you zoom in
 
-  const ring = (px, py, rad, col, a, dash) => {
+  const ring = (px, py, rad, col, a, dash, w = 1.5) => {
     x.globalAlpha = a;
     x.strokeStyle = col;
-    x.lineWidth = 1.5;
+    x.lineWidth = w;
     x.setLineDash(dash || []);
     x.beginPath();
     x.arc(px, py, rad, 0, 7);
@@ -58,74 +79,116 @@ function draw() {
     x.setLineDash([]);
     x.globalAlpha = 1;
   };
-
-  // A small "x" marking a point in space.
-  const cross = (px, py, col) => {
+  const cross = (px, py, col, s = 4) => {
     x.strokeStyle = col;
     x.lineWidth = 1.5;
     x.beginPath();
-    x.moveTo(px - 4, py - 4);
-    x.lineTo(px + 4, py + 4);
-    x.moveTo(px + 4, py - 4);
-    x.lineTo(px - 4, py + 4);
+    x.moveTo(px - s, py - s);
+    x.lineTo(px + s, py + s);
+    x.moveTo(px + s, py - s);
+    x.lineTo(px - s, py + s);
+    x.stroke();
+  };
+  // Selection: four corner brackets around a point (one style for worlds and fleets).
+  const reticle = (px, py, s) => {
+    x.strokeStyle = '#ffffff';
+    x.lineWidth = 1.5;
+    x.beginPath();
+    for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      x.moveTo(px + dx * s, py + dy * (s - 4));
+      x.lineTo(px + dx * s, py + dy * s);
+      x.lineTo(px + dx * (s - 4), py + dy * s);
+    }
     x.stroke();
   };
 
-  if (L.terr) drawTerritory(x, r, sc, css);
-
-  // Scanner coverage of your worlds, plus dashed rings for the selected world and fleet.
-  if (L.scan) {
-    x.fillStyle = css('--p0');
-    x.globalAlpha = 0.06;
-    G.pl
-      .filter(p => p.o == 0)
-      .forEach(p => {
-        x.beginPath();
-        x.arc(X(p.x), Y(p.y), psr(p) * sc, 0, 7);
-        x.fill();
-      });
-    x.globalAlpha = 1;
+  // Space, then the galaxy's glow: a warm core fading to a faint blue haze, plus a soft glow
+  // around every star so the spiral arms show.
+  x.fillStyle = '#000';
+  x.fillRect(0, 0, r.width, r.height);
+  for (const s of specks()) {
+    x.globalAlpha = s.a;
+    x.fillStyle = '#c8d0ff';
+    x.fillRect(X(s.x), Y(s.y), s.s, s.s);
   }
-  if (L.scan && sp && sp.o == 0) ring(X(sp.x), Y(sp.y), psr(sp) * sc, css('--p0'), 0.8, [6, 4]);
-  if (L.scan && sf && sf.o == 0) ring(X(sf.x), Y(sf.y), fleetScan(sf) * sc, css('--p1'), 0.9, [3, 3]);
+  x.globalAlpha = 1;
+  const rMax = (GW / 2 - 40) * sc;
+  const tilt = (GH / 2 - 30) / (GW / 2 - 40);
+  x.save();
+  x.translate(X(GW / 2), Y(GH / 2));
+  x.scale(1, tilt);
+  const core = x.createRadialGradient(0, 0, 0, 0, 0, rMax * 1.05);
+  core.addColorStop(0, 'rgba(255,232,190,0.20)');
+  core.addColorStop(0.12, 'rgba(255,214,170,0.09)');
+  core.addColorStop(0.4, 'rgba(130,140,255,0.04)');
+  core.addColorStop(1, 'rgba(80,90,200,0)');
+  x.fillStyle = core;
+  x.fillRect(-rMax * 1.05, -rMax * 1.05, rMax * 2.1, rMax * 2.1);
+  x.restore();
+  x.globalCompositeOperation = 'lighter';
+  const haze = 48 * sc;
+  for (const p of G.pl) {
+    const g = x.createRadialGradient(X(p.x), Y(p.y), 0, X(p.x), Y(p.y), haze);
+    g.addColorStop(0, 'rgba(120,135,255,0.06)');
+    g.addColorStop(1, 'rgba(120,135,255,0)');
+    x.fillStyle = g;
+    x.fillRect(X(p.x) - haze, Y(p.y) - haze, haze * 2, haze * 2);
+  }
+  x.globalCompositeOperation = 'source-over';
+
+  if (L.terr) drawTerritory(x, r, sc, mc);
+
+  // Scanner range of the selected world or fleet (dashed).
+  if (L.scan && sp && sp.o == 0 && G.focus != 'fleet') ring(X(sp.x), Y(sp.y), psr(sp) * sc, mc('--p0'), 0.5, [6, 4], 1);
+  if (L.scan && sf && sf.o == 0 && G.focus == 'fleet') ring(X(sf.x), Y(sf.y), fleetScan(sf) * sc, mc('--p1'), 0.6, [3, 3], 1);
 
   // The selected fleet's auto-intercept zone: around the fleet itself, or around the post it
   // defends (marked with an x).
   if (sf && sf.o == 0 && sf.ic) {
-    const c = icCentre(sf);
-    ring(X(c.x), Y(c.y), sf.ic.r * sc, css('--bad'), 0.9, [8, 4]);
-    if (sf.ic.mode != 'fleet') cross(X(c.x), Y(c.y), css('--bad'));
+    const ic = icCentre(sf);
+    ring(X(ic.x), Y(ic.y), sf.ic.r * sc, mc('--bad'), 0.8, [8, 4]);
+    if (sf.ic.mode != 'fleet') cross(X(ic.x), Y(ic.y), mc('--bad'));
   }
 
   x.font = '11px sans-serif';
-  x.lineWidth = 1;
 
-  // Routes of your moving fleets, labelled with distance and turns.
+  // Routes of your moving fleets: faint dashed lines. Only the selected fleet's route is labelled.
   if (L.routes) {
     G.fl
       .filter(f => f.o == 0 && moving(f))
       .forEach(f => {
         const t = target(f);
-        const d = Math.round(dist(f, t));
-        const e = Math.ceil(d / fs(f).spd);
+        const sel = f.id == G.fsel;
+        x.globalAlpha = sel ? 0.9 : 0.4;
         x.setLineDash([4, 4]);
-        x.strokeStyle = css('--p0');
+        x.strokeStyle = mc('--p0');
+        x.lineWidth = sel ? 1.5 : 1;
         x.beginPath();
         x.moveTo(X(f.x), Y(f.y));
         x.lineTo(X(t.x), Y(t.y));
         x.stroke();
         x.setLineDash([]);
-        if (f.wp) cross(X(t.x), Y(t.y), css('--p0')); // deep-space destination marker
-        x.fillStyle = css('--tx');
-        x.fillText(d + ' ly, ' + e + 't', (X(f.x) + X(t.x)) / 2 + 4, (Y(f.y) + Y(t.y)) / 2 - 4);
+        if (f.wp) cross(X(t.x), Y(t.y), mc('--p0'), 3);
+        x.globalAlpha = 1;
+        if (sel) {
+          const d = Math.round(dist(f, t));
+          const label = d + ' ly · ' + turnsText(Math.ceil(d / fs(f).spd));
+          const lx = (X(f.x) + X(t.x)) / 2 + 6;
+          const ly = (Y(f.y) + Y(t.y)) / 2 - 6;
+          const w = x.measureText(label).width;
+          x.fillStyle = 'rgba(0,0,0,0.7)';
+          x.fillRect(lx - 3, ly - 11, w + 6, 15);
+          x.fillStyle = mc('--tx');
+          x.fillText(label, lx, ly);
+        }
       });
   }
 
   // While picking a destination with the mouse, show distance/turns to the point under the cursor.
   if (G.arm && sf && sf.o == 0 && G.hover) {
     const d = Math.round(dist(sf, G.hover));
-    cross(X(G.hover.x), Y(G.hover.y), css('--tx'));
-    x.fillStyle = css('--tx');
+    cross(X(G.hover.x), Y(G.hover.y), mc('--tx'));
+    x.fillStyle = mc('--tx');
     x.fillText(d + ' ly, ' + Math.ceil(d / fs(sf).spd) + 't', X(G.hover.x) + 8, Y(G.hover.y) - 8);
   }
 
@@ -133,9 +196,9 @@ function draw() {
   const homeId = G.pl[G.home] && G.pl[G.home].o == 0 ? G.home : null;
   const bigId = biggestWorld();
 
-  // Planets. Colonised worlds: filled in the owner's colour, with a ring. Surveyed unclaimed
-  // worlds: green if habitable for you (brighter = better) or red if not. Others: hollow grey,
-  // faintly filled once seen.
+  // Planets. Colonised worlds: filled in the owner's colour, with a faint ring. Surveyed
+  // unclaimed worlds: green if habitable for you (brighter = better) or red if not; scanned
+  // from afar: outlined in the rough band's colour. Others: hollow grey, faintly filled once seen.
   G.pl.forEach(p => {
     const k = p.k;
     const h = hab(0, p);
@@ -144,45 +207,44 @@ function draw() {
     const owner = p.o == 0 ? 0 : k && k.o >= 0 ? k.o : -1;
 
     x.beginPath();
-    x.arc(px, py, 3.5, 0, 7);
+    x.arc(px, py, pr, 0, 7);
     if (owner >= 0) {
-      x.fillStyle = css(COL[owner]);
+      x.fillStyle = mc(COL[owner]);
       x.fill();
-      ring(px, py, 6.5, css(COL[owner]), 0.8);
+      ring(px, py, pr + 3, mc(COL[owner]), 0.35, null, 1);
     } else if (L.hab && k && k.h == 2) {
-      x.fillStyle = css(h ? '--ok' : '--bad');
+      x.fillStyle = mc(h ? '--ok' : '--bad');
       x.globalAlpha = h ? 0.45 + (0.55 * h) / 100 : 0.8;
       x.fill();
       x.globalAlpha = 1;
     } else if (L.hab && k && k.h == 1) {
-      // Scanned from a distance but not surveyed: outline in the rough habitability band's colour.
-      x.strokeStyle = css(habBand(h)[1]);
-      x.lineWidth = 2;
+      x.strokeStyle = mc(habBand(h)[1]);
+      x.lineWidth = 1.5;
       x.stroke();
     } else {
-      x.strokeStyle = css('--un');
-      x.lineWidth = 2;
+      x.strokeStyle = mc('--un');
+      x.lineWidth = 1.5;
       x.stroke();
       if (k) {
-        x.fillStyle = css('--un');
-        x.globalAlpha = 0.4;
+        x.fillStyle = mc('--un');
+        x.globalAlpha = 0.35;
         x.fill();
         x.globalAlpha = 1;
       }
     }
 
-    if (p.id == G.sel) ring(px, py, 9, css('--tx'), 1);
+    if (p.id == G.sel && G.focus != 'fleet' && G.focus != 'none') reticle(px, py, pr + 6);
 
-    // Names: coloured by owner (yours, each rival, unclaimed); your homeworld gold and your most
-    // populous world bold, so they stand out.
-    if (L.labels && (p.id == G.sel || p.o == 0 || (k && k.o > 0) || (G.z || 1) > 2)) {
+    // Names: your worlds, known rival worlds and the selection always; others once zoomed in.
+    // Coloured by owner; your homeworld gold, your most populous world bold.
+    if (L.labels && (p.id == G.sel || owner >= 0 || z >= 2.5)) {
       const isHome = p.id == homeId;
-      const isBig = p.id == bigId;
-      const owner = p.o == 0 ? 0 : k && k.o > 0 ? k.o : -1;
-      x.fillStyle = css(isHome ? '--rs' : owner >= 0 ? COL[owner] : '--mu');
-      x.font = (isHome || isBig ? 'bold ' : '') + '11px sans-serif';
-      x.fillText(p.n, px + 7, py + 3);
+      x.fillStyle = mc(isHome ? '--rs' : owner >= 0 ? COL[owner] : '--mu');
+      x.globalAlpha = owner >= 0 || p.id == G.sel ? 1 : 0.75;
+      x.font = (isHome || p.id == bigId ? 'bold ' : '') + '11px sans-serif';
+      x.fillText(p.n, px + pr + 5, py + 4);
       x.font = '11px sans-serif';
+      x.globalAlpha = 1;
     }
 
     // While picking a destination, label every world with distance/turns. For a fleet carrying
@@ -190,84 +252,65 @@ function draw() {
     if (G.arm && sf && sf.o == 0) {
       const d = Math.round(dist(sf, p));
       const turns = Math.ceil(d / fs(sf).spd) + 't';
+      let text = d + '/' + turns;
+      let col = mc('--tx');
       if (fs(sf).col > 0) {
-        const known = p.o == 0 || (k && k.h == 2);
-        let text, col;
-        if (k && k.o >= 0) {
-          text = (k.o == 0 ? 'yours' : 'held') + ' ' + turns;
-          col = css(COL[k.o]);
-        } else if (k && k.h == 1) {
-          const [band, c] = habBand(h);
-          text = '~' + band + ' ' + turns;
-          col = css(c);
-        } else if (!known) {
-          text = '?% ' + turns;
-          col = css('--mu');
-        } else {
-          text = h + '% ' + turns;
-          col = css(h ? '--ok' : '--bad');
-        }
-        x.fillStyle = col;
-        x.fillText(text, px - 12, py + 16);
-      } else {
-        x.fillStyle = css('--tx');
-        x.fillText(d + '/' + turns, px - 12, py + 16);
+        if (k && k.o >= 0) [text, col] = [(k.o == 0 ? 'yours' : 'held') + ' ' + turns, mc(COL[k.o])];
+        else if (k && k.h == 1) [text, col] = ['~' + habBand(h)[0] + ' ' + turns, mc(habBand(h)[1])];
+        else if (!(p.o == 0 || (k && k.h == 2))) [text, col] = ['?% ' + turns, mc('--mu')];
+        else [text, col] = [h + '% ' + turns, mc(h ? '--ok' : '--bad')];
       }
+      x.fillStyle = col;
+      x.fillText(text, px - 12, py + pr + 13);
     }
   });
 
-  // Fleets: triangles. At a planet they sit above it (yours to the left, others to the right);
-  // in deep space they sit right on their position (so on their route line), and yours point
-  // toward their destination. Stacked fleets are spread sideways.
-  // Screen positions are saved in f._x/f._y so taps can find them.
+  // Fleets: one marker per owner per place (with a count when several fleets share it). At a
+  // world, yours sit above-left and others above-right; in deep space they sit on their
+  // position, and yours point toward their destination. Every fleet in a group gets the
+  // marker's screen position (f._x/f._y) so taps can find it.
   G.fl.forEach(f => (f._x = null));
-  const cn = {};
-  const visible = L.fleets ? G.fl.filter(f => f.o == 0 || detFleet(f) > 0) : [];
-  visible.forEach(f => {
-    const key = f.o + '|' + Math.round(f.x) + '|' + Math.round(f.y);
-    const i = (cn[key] = (cn[key] || 0) + 1);
+  const groups = new Map();
+  (L.fleets ? G.fl.filter(f => f.o == 0 || detFleet(f) > 0) : []).forEach(f => {
+    const key = f.o + (f.at != null ? '|p' + f.at : '|x' + Math.round(f.x / 6) + ',' + Math.round(f.y / 6));
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(f);
+  });
+  groups.forEach(list => {
+    const f = list[0];
     const inSpace = f.at == null;
-    if (inSpace) {
-      f._x = X(f.x) + (i - 1) * 8;
-      f._y = Y(f.y);
-    } else {
-      f._x = X(f.x) + (f.o ? 8 : -8) + (i - 1) * 8 * (f.o ? 1 : -1);
-      f._y = Y(f.y) - 10;
-    }
-    let angle = 0; // 0 = pointing up
+    const gx = inSpace ? X(f.x) : X(f.x) + (f.o ? 1 : -1) * (pr + 7);
+    const gy = inSpace ? Y(f.y) : Y(f.y) - (pr + 8);
+    list.forEach(g => {
+      g._x = gx;
+      g._y = gy;
+    });
+    let angle = 0;
     if (inSpace && f.o == 0 && moving(f)) {
       const t = target(f);
       angle = Math.atan2(t.y - f.y, t.x - f.x) + Math.PI / 2;
     }
-
-    // Jamming fleets get a dotted "noise" ring; your cloaked fleets are drawn faded.
-    const st = fs(f);
-    if (st.noise > 0) ring(f._x, f._y, 8, css(COL[f.o]), 0.7, [1, 2]);
-    const faded = f.o == 0 && st.cloak > 0.2;
-
-    if (f.id == G.fsel) {
-      ring(f._x, f._y, 9, css('--tx'), 1);
-      x.strokeStyle = css(COL[f.o]);
-      x.lineWidth = 3;
-      x.globalAlpha = 0.6;
-      x.beginPath();
-      x.arc(f._x, f._y, 12, 0, 7);
-      x.stroke();
-      x.globalAlpha = 1;
-    }
-
+    const stats = list.map(fs);
+    if (stats.some(s => s.noise > 0)) ring(gx, gy, 8, mc(COL[f.o]), 0.6, [1, 2], 1);
     x.save();
-    x.translate(f._x, f._y);
+    x.translate(gx, gy);
     x.rotate(angle);
-    if (faded) x.globalAlpha = 0.45;
-    x.fillStyle = css(COL[f.o]);
+    if (f.o == 0 && stats.every(s => s.cloak > 0.2)) x.globalAlpha = 0.45;
+    x.fillStyle = mc(COL[f.o]);
     x.beginPath();
-    x.moveTo(0, -5);
-    x.lineTo(4, 3);
-    x.lineTo(-4, 3);
+    x.moveTo(0, -5.5);
+    x.lineTo(4.5, 3.5);
+    x.lineTo(-4.5, 3.5);
     x.closePath();
     x.fill();
     x.restore();
+    if (list.length > 1) {
+      x.font = 'bold 10px sans-serif';
+      x.fillStyle = mc(COL[f.o]);
+      x.fillText(list.length, gx + (f.o ? 7 : -13), gy + 4);
+      x.font = '11px sans-serif';
+    }
+    if (G.focus == 'fleet' && list.some(g => g.id == G.fsel)) reticle(gx, gy, 9);
   });
 
   // Last turn's battles you fought or saw: a red cross in a ring (tap it for the battle summary).
@@ -277,27 +320,29 @@ function draw() {
     .forEach(b => {
       // At a world, the marker sits just below it so the world itself stays tappable.
       b._x = X(b.x);
-      b._y = Y(b.y) + (b.planet != null ? 17 : 0);
-      x.strokeStyle = css('--bad');
-      x.lineWidth = 2.5;
+      b._y = Y(b.y) + (b.planet != null ? pr + 14 : 0);
+      x.strokeStyle = mc('--bad');
+      x.lineWidth = 2;
       x.beginPath();
-      x.moveTo(b._x - 7, b._y - 7);
-      x.lineTo(b._x + 7, b._y + 7);
-      x.moveTo(b._x + 7, b._y - 7);
-      x.lineTo(b._x - 7, b._y + 7);
+      x.moveTo(b._x - 6, b._y - 6);
+      x.lineTo(b._x + 6, b._y + 6);
+      x.moveTo(b._x + 6, b._y - 6);
+      x.lineTo(b._x - 6, b._y + 6);
       x.stroke();
-      ring(b._x, b._y, 11, css('--bad'), 0.9);
+      ring(b._x, b._y, 10, mc('--bad'), 0.9);
     });
 
-  // Scale bar.
-  x.strokeStyle = css('--mu');
-  x.fillStyle = css('--mu');
+  // Scale bar, in the bottom-right corner of the map area (clear of the bottom-left panels).
+  const bx = v.x + v.w / 2 - 100 * sc - 8;
+  const by = v.y + v.h / 2 - 6;
+  x.strokeStyle = mc('--mu');
+  x.fillStyle = mc('--mu');
   x.lineWidth = 2;
   x.beginPath();
-  x.moveTo(10, r.height - 14);
-  x.lineTo(10 + 100 * sc, r.height - 14);
+  x.moveTo(bx, by);
+  x.lineTo(bx + 100 * sc, by);
   x.stroke();
-  x.fillText('100 ly', 12, r.height - 20);
+  x.fillText('100 ly', bx + 2, by - 5);
 }
 
 // Territory: each point of the map within TERR_RANGE ly of a world belongs to the owner of the
@@ -305,6 +350,7 @@ function draw() {
 // seen, as of when you saw them). Drawn on a coarse screen grid: a faint fill in the owner's
 // colour, and a border line wherever neighbouring cells belong to different owners.
 function drawTerritory(x, r, sc, css) {
+  // css(name) gives a colour from the map palette.
   const worlds = G.pl
     .map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 }))
     .filter(w => w.o >= 0);
@@ -385,17 +431,21 @@ $('#cv').addEventListener('click', e => {
     }
   }
 
-  // Not right on a planet? Try the nearest fleet triangle.
+  // Not right on a planet? Try the nearest fleet marker. A marker can stand for several fleets
+  // in one place: tapping it again selects the next one.
   const nearestPlanetPx = G.pl.reduce((m, p) => Math.min(m, Math.hypot(p.x - wx, p.y - wy)), 1e9) * G.sc;
   if (!G.arm && nearestPlanetPx > 7) {
-    const f = G.fl
+    const hit = G.fl
       .filter(f => f._x != null)
       .map(f => [Math.hypot(f._x - cx, f._y - cy), f])
       .sort((a, b) => a[0] - b[0])[0];
-    if (f && f[0] < 12) {
+    if (hit && hit[0] < 12) {
+      const group = G.fl.filter(f => f._x == hit[1]._x && f._y == hit[1]._y);
+      const i = group.findIndex(f => f.id == G.fsel);
+      const pick = G.focus == 'fleet' && i >= 0 ? group[(i + 1) % group.length] : group[0];
       // Select the fleet: the selection card shows it. The detail panel only follows along if
       // it's already showing a world or fleet.
-      G.fsel = f[1].id;
+      G.fsel = pick.id;
       G.focus = 'fleet';
       if (G.tab == 'planet') G.tab = 'fleet';
       return render();

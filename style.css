@@ -59,6 +59,7 @@ body {
 #map {
   position: fixed;
   inset: 0;
+  background: #000; /* space */
 }
 canvas {
   width: 100%;
