@@ -17,6 +17,8 @@
   --fe: #e8894a;
   --bo: #6db3ff;
   --ge: #58d68d;
+  --detect: #ff9f43; /* scanner detect range (orange ring on the map) */
+  --identify: #f7dc6f; /* scanner identify range (yellow ring) */
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -40,6 +42,8 @@
     --fe: #b8560f;
     --bo: #1b6fc4;
     --ge: #1f9d55;
+    --detect: #c9661a;
+    --identify: #9a7b00;
   }
 }
 
@@ -499,4 +503,16 @@ button.here {
   padding: 2px 7px;
   font-size: 13px;
   margin: 1px;
+}
+
+/* Scanner range distances on the selection card, coloured like their rings on the map */
+b.detect,
+b.identify {
+  font-weight: 500;
+}
+b.detect {
+  color: var(--detect);
+}
+b.identify {
+  color: var(--identify);
 }

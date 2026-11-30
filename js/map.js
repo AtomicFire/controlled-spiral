@@ -30,6 +30,7 @@ function mapView(r) {
 const MAP_COL = {
   '--tx': '#dfe6ff', '--mu': '#8a94c0', '--un': '#6b76a8', '--ok': '#58d68d', '--bad': '#e5604d',
   '--rs': '#f2d64b', '--p0': '#4fd1c5', '--p1': '#f6ad55', '--p2': '#fc6f8f',
+  '--detect': '#ff9f43', '--identify': '#f7dc6f',
 };
 const mc = n => MAP_COL[n] || n;
 
@@ -147,17 +148,18 @@ function draw() {
     const px = X(gx);
     const py = Y(gy);
     const R = range * sc;
+    // Detect zone orange, identify zone yellow (the same colours as the distances on the card).
     const g = x.createRadialGradient(px, py, 0, px, py, R);
-    g.addColorStop(0, 'rgba(190,210,255,0.10)');
-    g.addColorStop(share, 'rgba(190,210,255,0.07)');
-    g.addColorStop(Math.min(1, share + 0.001), 'rgba(190,210,255,0.035)');
-    g.addColorStop(1, 'rgba(190,210,255,0.025)');
+    g.addColorStop(0, 'rgba(247,220,111,0.10)');
+    g.addColorStop(share, 'rgba(247,220,111,0.07)');
+    g.addColorStop(Math.min(1, share + 0.001), 'rgba(255,159,67,0.04)');
+    g.addColorStop(1, 'rgba(255,159,67,0.03)');
     x.fillStyle = g;
     x.beginPath();
     x.arc(px, py, R, 0, 7);
     x.fill();
-    ring(px, py, R, 'rgb(190,210,255)', 0.45, null, 1);
-    ring(px, py, R * share, 'rgb(190,210,255)', 0.22, null, 1);
+    ring(px, py, R, MAP_COL['--detect'], 0.6, null, 1);
+    ring(px, py, R * share, MAP_COL['--identify'], 0.55, null, 1);
   };
   if (L.scan && sp && sp.o == 0 && G.focus != 'fleet') scanZone(sp.x, sp.y, psr(sp), scanShare(sp));
   if (L.scan && sf && sf.o == 0 && G.focus == 'fleet') scanZone(sf.x, sf.y, fleetScan(sf), detailShare(G.P[0]));

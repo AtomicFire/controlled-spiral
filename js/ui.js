@@ -898,7 +898,7 @@ function selCard() {
 // means against an uncloaked, unjammed fleet: stealth shrinks both, jamming shrinks identify.
 const scanLine = (what, range, share) =>
   `<p class=mu title="Against an uncloaked, unjammed fleet. Stealth shrinks both ranges; jamming shrinks identify.">${what}: ` +
-  `detect <b style="color:var(--tx);font-weight:500">${R0(range)} ly</b>, identify <b style="color:var(--tx);font-weight:500">${R0(range * share)} ly</b> (ideal)</p>`;
+  `detect <b class=detect>${R0(range)} ly</b>, identify <b class=identify>${R0(range * share)} ly</b> (ideal)</p>`;
 
 const closeBtn = '<button data-a=selx title="Close" style="margin-left:auto;padding:0 8px">×</button>';
 
