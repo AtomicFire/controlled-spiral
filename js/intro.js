@@ -52,51 +52,91 @@ function introTitle() {
   );
 }
 
-// The title screen's galaxy: drawn once face-on into a sprite (soft core, and a haze along two
-// spiral arms, like the map's glow but with no worlds), then shown tilted and turning slowly.
+// The title screen's galaxy: drawn once face-on into a large sprite, then shown tilted and
+// turning slowly. Layers, back to front: a blue haze along two spiral arms, dark dust lanes on
+// the inner edge of each arm, thousands of stars (blue-white in the arms, warmer in the
+// central bulge), a few pink star-forming regions, and a bright core. No worlds.
 let PREVIEW = null;
 function galaxyPreviewSprite() {
-  const S = 640;
+  const S = 900;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
   g.translate(S / 2, S / 2);
-  const rMax = S / 2 - 20;
-  const noise = () => Math.random() + Math.random() + Math.random() - 1.5;
-  const turns = 0.6 + Math.random() * 0.25;
-  g.globalCompositeOperation = 'lighter';
-  const blob = (x, y, r, rgba0) => {
+  const rMax = S / 2 - 24;
+  const rnd = Math.random;
+  const noise = () => rnd() + rnd() + rnd() - 1.5; // roughly bell-shaped, -1.5..1.5
+  const turns = 0.62 + rnd() * 0.2;
+  // A point on an arm: t = 0 near the core, 1 at the tip; spread = how far it strays.
+  const armPoint = (arm, t, spread) => {
+    const r = rMax * (0.12 + 0.88 * t) + noise() * rMax * 0.035 * spread;
+    const a = arm * Math.PI + t * turns * 2 * Math.PI + noise() * (0.22 - 0.1 * t) * spread;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  };
+  const blob = (x, y, r, col, a) => {
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, rgba0);
-    gr.addColorStop(1, 'rgba(120,135,255,0)');
+    gr.addColorStop(0, `rgba(${col},${a})`);
+    gr.addColorStop(1, `rgba(${col},0)`);
     g.fillStyle = gr;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   };
-  // The same shape as the map's galaxies (see spiralPoint): a core and two arms.
-  for (let i = 0; i < 420; i++) {
-    let r, a;
-    if (Math.random() < 0.16) {
-      r = rMax * 0.17 * Math.sqrt(Math.random());
-      a = Math.random() * 2 * Math.PI;
-    } else {
-      const t = Math.pow(Math.random(), 0.85);
-      const arm = Math.floor(Math.random() * 2);
-      r = rMax * (0.14 + 0.86 * t) + noise() * rMax * 0.04;
-      a = arm * Math.PI + t * turns * 2 * Math.PI + noise() * (0.24 - 0.12 * t);
-    }
-    blob(Math.cos(a) * r, Math.sin(a) * r, 26, 'rgba(130,145,255,0.07)');
-    if (Math.random() < 0.5) {
-      g.fillStyle = 'rgba(220,228,255,0.5)';
-      g.fillRect(Math.cos(a) * r, Math.sin(a) * r, 1.2, 1.2);
-    }
+
+  // Arm haze.
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 900; i++) {
+    const [x, y] = armPoint(i % 2, Math.pow(rnd(), 0.85), 1.3);
+    blob(x, y, 30, '120,140,255', 0.045);
   }
-  const core = g.createRadialGradient(0, 0, 0, 0, 0, rMax);
-  core.addColorStop(0, 'rgba(255,236,200,0.7)');
-  core.addColorStop(0.08, 'rgba(255,214,170,0.35)');
-  core.addColorStop(0.3, 'rgba(170,150,255,0.12)');
-  core.addColorStop(1, 'rgba(80,90,200,0)');
-  g.fillStyle = core;
+  // Disc glow and bulge.
+  const disc = g.createRadialGradient(0, 0, 0, 0, 0, rMax);
+  disc.addColorStop(0, 'rgba(255,225,185,0.45)');
+  disc.addColorStop(0.12, 'rgba(255,205,160,0.2)');
+  disc.addColorStop(0.35, 'rgba(160,150,255,0.07)');
+  disc.addColorStop(1, 'rgba(80,90,200,0)');
+  g.fillStyle = disc;
   g.fillRect(-rMax, -rMax, rMax * 2, rMax * 2);
+
+  // Dust lanes: darken a thin band just inside each arm.
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 700; i++) {
+    const t = 0.08 + rnd() * 0.8;
+    const arm = i % 2;
+    const r = rMax * (0.12 + 0.88 * t) - rMax * 0.03;
+    const a = arm * Math.PI + t * turns * 2 * Math.PI - 0.06 + noise() * 0.03;
+    blob(Math.cos(a) * r, Math.sin(a) * r, 9 + 6 * t, '0,0,0', 0.09);
+  }
+
+  // Stars.
+  g.globalCompositeOperation = 'lighter';
+  const star = (x, y, size, col, a) => {
+    g.fillStyle = `rgba(${col},${a})`;
+    g.fillRect(x - size / 2, y - size / 2, size, size);
+  };
+  for (let i = 0; i < 5200; i++) {
+    const [x, y] = armPoint(i % 2, Math.pow(rnd(), 0.8), 0.9);
+    const bright = rnd() < 0.06;
+    star(x, y, bright ? 1.8 : 0.6 + rnd() * 0.8, rnd() < 0.8 ? '205,215,255' : '255,240,220', bright ? 0.9 : 0.25 + rnd() * 0.5);
+  }
+  for (let i = 0; i < 2200; i++) {
+    // Scattered disc stars between the arms.
+    const r = rMax * Math.pow(rnd(), 0.6);
+    const a = rnd() * Math.PI * 2;
+    star(Math.cos(a) * r, Math.sin(a) * r, 0.6 + rnd() * 0.6, '200,205,240', 0.12 + rnd() * 0.3);
+  }
+  for (let i = 0; i < 1600; i++) {
+    // The bulge: dense, warm.
+    const r = rMax * 0.16 * Math.abs(noise()) * 0.8;
+    const a = rnd() * Math.PI * 2;
+    star(Math.cos(a) * r, Math.sin(a) * r, 0.7 + rnd() * 0.7, '255,232,195', 0.3 + rnd() * 0.5);
+  }
+  // Star-forming regions: small pink knots along the arms.
+  for (let i = 0; i < 60; i++) {
+    const [x, y] = armPoint(i % 2, 0.2 + rnd() * 0.7, 0.6);
+    blob(x, y, 4 + rnd() * 5, '255,120,175', 0.35);
+  }
+  // Bright core.
+  blob(0, 0, rMax * 0.12, '255,240,215', 0.75);
+  blob(0, 0, rMax * 0.04, '255,250,240', 0.9);
   return cv;
 }
 
@@ -132,11 +172,12 @@ function startPreview() {
     x.fillRect(0, 0, r.width, r.height);
     x.drawImage(PREVIEW.stars, 0, 0);
     x.drawImage(PREVIEW.stars, 1024, 0);
-    const size = Math.min(r.width * 0.9, r.height * 1.5);
+    const size = Math.min(r.width * 0.95, r.height * 1.9);
     x.save();
     x.translate(r.width / 2, r.height / 2);
-    x.scale(1, 0.55); // tilted disc...
-    x.rotate(now / 60000); // ...turning once a minute
+    x.rotate(-0.26); // the disc's long axis tipped about 15 degrees on screen
+    x.scale(1, Math.sin(Math.PI / 6)); // seen from 30 degrees above its plane
+    x.rotate(now / 60000); // turning once a minute
     x.drawImage(PREVIEW.sprite, -size / 2, -size / 2, size, size);
     x.restore();
     requestAnimationFrame(frame);
