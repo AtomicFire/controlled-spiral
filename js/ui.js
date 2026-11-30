@@ -900,6 +900,22 @@ const scanLine = (what, range, share) =>
   `<p class=mu title="Against an uncloaked, unjammed fleet. Stealth shrinks both ranges; jamming shrinks identify.">${what}: ` +
   `detect <b class=detect>${R0(range)} ly</b>, identify <b class=identify>${R0(range * share)} ly</b> (ideal)</p>`;
 
+// "Battle here this turn: Victory [Battle summary]" lines for the selection card.
+function battleLinks(list) {
+  return list
+    .map(b => {
+      const res = outcome(b, 0);
+      const col = { Victory: '--ok', Defeat: '--bad' }[res] || '--p1';
+      const what = b.bombardment ? 'Bombardment' : 'Battle';
+      return (
+        `<p><span class=bd>\u2694</span> ${what} this turn: ` +
+        `${res ? `<b style="color:var(${col})">${res}</b>` : '<span class=mu>seen by your scanners</span>'} ` +
+        `<button data-a=bat data-v=${b.id}>Battle summary</button></p>`
+      );
+    })
+    .join('');
+}
+
 const closeBtn = '<button data-a=selx title="Close" style="margin-left:auto;padding:0 8px">×</button>';
 
 function worldCard(p) {
@@ -907,6 +923,7 @@ function worldCard(p) {
   const owner = p.o == 0 ? 0 : k && k.o >= 0 ? k.o : -1;
   const colour = owner >= 0 ? `var(${COL[owner]})` : 'var(--un)';
   let s = `<div class=card-head><span class=dot style="background:${colour}"></span><b>${p.n}</b>${worldTag(p)}${closeBtn}</div>`;
+  s += battleLinks(G.bat.filter(b => b.t == G.turn && b.planet == p.id));
   if (p.o == 0) {
     s +=
       '<div class=card-stats>' +
@@ -935,7 +952,8 @@ function fleetCard(f) {
   let s =
     `<div class=card-head><span style="color:var(${COL[f.o]})">▲</span><b>${own ? fname(f) : NAMEP[f.o] + ' fleet'}</b>${closeBtn}</div>` +
     `<p class=mu>${where(f)}${own && moving(f) ? ` · ${Math.ceil(dist(f, target(f)) / t.spd)} turns` : ''}</p>` +
-    `<p>${full ? desc(f) : shipCountText(f)}</p>`;
+    `<p>${full ? desc(f) : shipCountText(f)}</p>` +
+    (own ? battleLinks(G.bat.filter(b => b.t == G.turn && b.sides.some(x => x.o == 0 && x.fids.includes(f.id)))) : '');
   if (full) {
     s +=
       '<div class=card-stats>' +

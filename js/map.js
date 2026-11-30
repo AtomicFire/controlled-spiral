@@ -207,13 +207,13 @@ function draw() {
       const ripple = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * 7 - phase)), 6) * 0.04;
       const shadow = t > share && t < share + dark ? 1 - (t - share) / dark : 0;
       if (shadow > 0.3) {
-        g.addColorStop(t, `rgba(0,0,0,${(0.28 * shadow).toFixed(3)})`);
+        g.addColorStop(t, `rgba(0,0,0,${(0.2 * shadow).toFixed(3)})`);
         continue;
       }
       const a =
-        (inner ? 0.075 : 0.035) +
-        ripple +
-        (inner ? 0.26 * crest(t, share, 0.025) : 0) +
+        (inner ? 0.05 : 0.035) +
+        ripple * (inner ? 0.75 : 1) +
+        (inner ? 0.17 * crest(t, share, 0.025) : 0) +
         0.24 * crest(t, 1, 0.03);
       const [r, gg, b] = inner ? IDENTIFY_RGB : DETECT_RGB;
       g.addColorStop(t, `rgba(${r},${gg},${b},${Math.min(0.42, a).toFixed(3)})`);
@@ -287,6 +287,34 @@ function draw() {
     .filter(id => id != null);
   const labels = [];
   if (routeLabel) labels.push(routeLabel);
+
+  // Last turn's battles you fought or saw, centred on the world or deep-space site: a red cross
+  // behind a faint red ring, drawn before the worlds so the world stays visible on top. Tapping a
+  // world selects it as usual (its card links to the battle); a deep-space site opens the
+  // battle summary when tapped.
+  G.bat.forEach(b => (b._x = null));
+  G.bat
+    .filter(b => b.t == G.turn)
+    .forEach(b => {
+      const bx = X(b.x);
+      const by = Y(b.y);
+      const s = pr + 6;
+      x.globalAlpha = 0.85;
+      x.strokeStyle = mc('--bad');
+      x.lineWidth = 2;
+      x.beginPath();
+      x.moveTo(bx - s, by - s);
+      x.lineTo(bx + s, by + s);
+      x.moveTo(bx + s, by - s);
+      x.lineTo(bx - s, by + s);
+      x.stroke();
+      x.globalAlpha = 1;
+      ring(bx, by, pr + 9, mc('--bad'), 0.55, null, 1.2);
+      if (b.planet == null) {
+        b._x = bx;
+        b._y = by;
+      }
+    });
 
   // Planets. Colonised worlds: filled in the owner's colour, with a faint ring. Surveyed
   // unclaimed worlds: green if habitable for you (brighter = better) or red if not; scanned
@@ -410,32 +438,11 @@ function draw() {
     if (G.focus == 'fleet' && list.some(g => g.id == G.fsel)) reticle(gx, gy, 9);
   });
 
+  // Deep-space battle markers are tappable, so names keep clear of them.
   G.bat
-    .filter(b => b.t == G.turn)
-    .forEach(b => {
-      const by = Y(b.y) + (b.planet != null ? pr + 14 : 0);
-      extraBoxes.push([X(b.x) - 11, by - 11, X(b.x) + 11, by + 11]);
-    });
+    .filter(b => b.t == G.turn && b.planet == null)
+    .forEach(b => extraBoxes.push([X(b.x) - 11, Y(b.y) - 11, X(b.x) + 11, Y(b.y) + 11]));
   placeLabels(x, labels, pr, groups, extraBoxes);
-
-  // Last turn's battles you fought or saw: a red cross in a ring (tap it for the battle summary).
-  G.bat.forEach(b => (b._x = null));
-  G.bat
-    .filter(b => b.t == G.turn)
-    .forEach(b => {
-      // At a world, the marker sits just below it so the world itself stays tappable.
-      b._x = X(b.x);
-      b._y = Y(b.y) + (b.planet != null ? pr + 14 : 0);
-      x.strokeStyle = mc('--bad');
-      x.lineWidth = 2;
-      x.beginPath();
-      x.moveTo(b._x - 6, b._y - 6);
-      x.lineTo(b._x + 6, b._y + 6);
-      x.moveTo(b._x + 6, b._y - 6);
-      x.lineTo(b._x - 6, b._y + 6);
-      x.stroke();
-      ring(b._x, b._y, 10, mc('--bad'), 0.9);
-    });
 
   // Scale bar, in the bottom-right corner of the map area. Its length is picked so the bar stays
   // between about 40 and 110 pixels whatever the zoom.
@@ -714,7 +721,8 @@ $('#cv').addEventListener('click', e => {
   const wx = (cx - G.ox) / G.sc;
   const wy = (cy - G.oy) / G.sc;
 
-  // A battle marker opens that battle's summary.
+  // A deep-space battle marker opens that battle's summary (battles at worlds are reached from
+  // the world's card).
   if (!G.arm) {
     const bm = G.bat.find(b => b._x != null && Math.hypot(b._x - cx, b._y - cy) < 9);
     if (bm) {
