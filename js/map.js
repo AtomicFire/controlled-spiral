@@ -141,8 +141,8 @@ function draw() {
   if (L.terr) drawTerritory(x, r, sc, mc);
 
   // Scanner range of the selected world or fleet: a softly shaded disc out to the full range
-  // (where things are detected), a brighter inner disc for the full-detail zone, solid edges
-  // (unlike the dotted territory borders), and a small label on the outer edge.
+  // (where things are detected), a brighter inner disc for the identify zone, and solid edges
+  // (unlike the dotted territory borders). The exact distances are on the selection card.
   const scanZone = (gx, gy, range, share) => {
     const px = X(gx);
     const py = Y(gy);
@@ -158,15 +158,6 @@ function draw() {
     x.fill();
     ring(px, py, R, 'rgb(190,210,255)', 0.45, null, 1);
     ring(px, py, R * share, 'rgb(190,210,255)', 0.22, null, 1);
-    // "Ideal": against an uncloaked, unjammed fleet (stealth and jamming shrink these).
-    const label = `Detect ${Math.round(range)} ly \u00b7 Identify ${Math.round(range * share)} ly (ideal)`;
-    x.font = '10px sans-serif';
-    const w = x.measureText(label).width;
-    x.fillStyle = 'rgba(0,0,0,0.65)';
-    x.fillRect(px - w / 2 - 3, py - R - 7, w + 6, 13);
-    x.fillStyle = 'rgba(210,222,255,0.9)';
-    x.fillText(label, px - w / 2, py - R + 3);
-    x.font = '11px sans-serif';
   };
   if (L.scan && sp && sp.o == 0 && G.focus != 'fleet') scanZone(sp.x, sp.y, psr(sp), scanShare(sp));
   if (L.scan && sf && sf.o == 0 && G.focus == 'fleet') scanZone(sf.x, sf.y, fleetScan(sf), detailShare(G.P[0]));

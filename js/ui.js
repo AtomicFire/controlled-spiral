@@ -894,6 +894,12 @@ function selCard() {
   return p ? worldCard(p) : '';
 }
 
+// "Deep-space scanner: detect 244 ly, identify 107 ly (ideal)" for the selection card. Ideal
+// means against an uncloaked, unjammed fleet: stealth shrinks both, jamming shrinks identify.
+const scanLine = (what, range, share) =>
+  `<p class=mu title="Against an uncloaked, unjammed fleet. Stealth shrinks both ranges; jamming shrinks identify.">${what}: ` +
+  `detect <b style="color:var(--tx);font-weight:500">${R0(range)} ly</b>, identify <b style="color:var(--tx);font-weight:500">${R0(range * share)} ly</b> (ideal)</p>`;
+
 const closeBtn = '<button data-a=selx title="Close" style="margin-left:auto;padding:0 8px">×</button>';
 
 function worldCard(p) {
@@ -908,7 +914,8 @@ function worldCard(p) {
       `<div><span>Goods</span><b class=r0 style="font-weight:400">${res(p)}</b></div>` +
       `<div><span>Fac / mine / def</span>${p.fac} / ${p.mn} / ${p.def || 0}</div>` +
       '</div>' +
-      `<p class=mu>${p.q.length ? 'Building ' + p.q[0].l + (p.q.length > 1 ? ` (+${p.q.length - 1} more)` : '') : '<span class=bd>Queue empty</span>'}${p.plan && p.plan.on ? ' · auto-build' : ''}</p>`;
+      `<p class=mu>${p.q.length ? 'Building ' + p.q[0].l + (p.q.length > 1 ? ` (+${p.q.length - 1} more)` : '') : '<span class=bd>Queue empty</span>'}${p.plan && p.plan.on ? ' · auto-build' : ''}</p>` +
+      scanLine(SCN[p.sc || 1].n + ' scanner', psr(p), scanShare(p));
   } else {
     const who = owner > 0 ? `<span style="color:var(${COL[owner]})">${NAMEP[owner]}</span>` : k ? 'Unclaimed' : 'Not scanned yet';
     const pop = owner > 0 && k.pop != null ? ` · pop ${k.approx ? 'about ' : ''}${k.pop}k` : '';
@@ -935,6 +942,7 @@ function fleetCard(f) {
       `<div><span>Speed</span>${t.spd} ly</div><div><span>Attack</span>${R0(t.atk)}</div>` +
       `<div><span>Armor</span>${R0(t.hp)}${t.hpMax > t.hp + 0.5 ? ' <span class=bd>dmg</span>' : ''}</div></div>`;
   }
+  if (own) s += scanLine(`Scanners (${f.scan})`, fleetScan(f), detailShare(G.P[0]));
   if (own) s += `<p><button data-a=open data-v=fleet:ships>Orders</button><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? 'Tap the map' : 'Set destination'}</button></p>`;
   else s += `<p class=mu>${spottedText(f)}</p><p><button data-a=open data-v=fleet:ships>Details</button></p>`;
   return s;
