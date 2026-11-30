@@ -1326,6 +1326,19 @@ document.addEventListener('change', e => {
 
 addEventListener('resize', () => G && draw());
 
+// Esc cancels picking a destination, or else deselects (closes the selection card), or closes
+// the battle summary / game menu. Ignored while typing in a text box.
+addEventListener('keydown', e => {
+  if (e.key != 'Escape' || !G || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (G.bview != null) G.bview = null;
+  else if (G.menu) G.menu = false;
+  else if (G.arm) {
+    G.arm = false;
+    G.hover = null;
+  } else G.focus = 'none';
+  render();
+});
+
 // ---------- Intro screen ----------
 
 // e.g. "72 stars, 1600 x 1060 ly. Hold 36 to win."

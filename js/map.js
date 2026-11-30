@@ -846,7 +846,12 @@ $('#cv').addEventListener('click', e => {
     G.hover = null;
     G.focus = 'fleet';
   } else {
-    if (!onPlanet) return;
+    // Tapping empty space deselects: the selection card, scanner range and route label go away.
+    if (!onPlanet) {
+      if (G.focus == 'none') return;
+      G.focus = 'none';
+      return render();
+    }
     G.sel = p.id;
     G.focus = 'planet';
     if (G.tab == 'fleet') G.tab = 'planet';
