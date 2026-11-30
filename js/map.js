@@ -30,8 +30,11 @@ function mapView(r) {
 const MAP_COL = {
   '--tx': '#dfe6ff', '--mu': '#8a94c0', '--un': '#6b76a8', '--ok': '#58d68d', '--bad': '#e5604d',
   '--rs': '#f2d64b', '--p0': '#4fd1c5', '--p1': '#f6ad55', '--p2': '#fc6f8f',
-  '--detect': '#ff9f43', '--identify': '#f7dc6f',
+  '--detect': '#ff6a3d', '--identify': '#ffe14d',
 };
+// The scan zone colours as [r, g, b] (matching --detect and --identify).
+const DETECT_RGB = [255, 106, 61];
+const IDENTIFY_RGB = [255, 225, 77];
 const mc = n => MAP_COL[n] || n;
 
 // The selected scanner's ripples move outward one band every SCAN_PULSE_MS milliseconds. While a
@@ -195,18 +198,27 @@ function draw() {
     const crest = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
     const N = 90;
     const phase = (performance.now() / SCAN_PULSE_MS) % 1; // ripples drift outward over time
+    // Just outside each crest there's a thin darker band, so the edge stands out against the
+    // glow and territory colours behind it.
+    const dark = 0.035;
     for (let i = 0; i <= N; i++) {
       const t = i / N;
       const inner = t <= share;
-      const ripple = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * 7 - phase)), 6) * 0.025;
+      const ripple = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * 7 - phase)), 6) * 0.04;
+      const shadow = t > share && t < share + dark ? 1 - (t - share) / dark : 0;
+      if (shadow > 0.3) {
+        g.addColorStop(t, `rgba(0,0,0,${(0.28 * shadow).toFixed(3)})`);
+        continue;
+      }
       const a =
-        (inner ? 0.05 : 0.022) +
+        (inner ? 0.075 : 0.035) +
         ripple +
-        (inner ? 0.11 * crest(t, share, 0.03) : 0.04 * crest(t, share, 0.03)) +
-        0.13 * crest(t, 1, 0.035);
-      const [r, gg, b] = inner ? [247, 220, 111] : [255, 159, 67];
-      g.addColorStop(t, `rgba(${r},${gg},${b},${Math.min(0.3, a).toFixed(3)})`);
+        (inner ? 0.26 * crest(t, share, 0.025) : 0) +
+        0.24 * crest(t, 1, 0.03);
+      const [r, gg, b] = inner ? IDENTIFY_RGB : DETECT_RGB;
+      g.addColorStop(t, `rgba(${r},${gg},${b},${Math.min(0.42, a).toFixed(3)})`);
     }
+    g.addColorStop(1, `rgba(${DETECT_RGB.join(',')},0.3)`);
     x.fillStyle = g;
     x.beginPath();
     x.arc(px, py, R, 0, 7);
