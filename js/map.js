@@ -299,7 +299,7 @@ function draw() {
 
   // The selected fleet's auto-intercept zone: around the fleet itself, or around the post it
   // defends (marked with an x).
-  if (sf && sf.o == 0 && sf.ic) {
+  if (sf && sf.o == 0 && sf.ic && G.focus == 'fleet') {
     const ic = icCentre(sf);
     ring(X(ic.x), Y(ic.y), sf.ic.r * sc, mc('--bad'), 0.8, [8, 4]);
     if (sf.ic.mode != 'fleet') cross(X(ic.x), Y(ic.y), mc('--bad'));

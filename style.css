@@ -626,3 +626,29 @@ button.flash {
 .row.flash-row {
   animation: flash-row 1s ease-out;
 }
+
+/* Alerts button keeps its place when there are no alerts */
+#top .alerts {
+  min-width: 4.6em; /* room for up to 3 digits, so nothing beside it shifts */
+  font-variant-numeric: tabular-nums;
+}
+#top .alerts.none {
+  visibility: hidden;
+}
+/* "Couldn't add that" message and red flash */
+.notice {
+  font-size: 14px;
+  margin: 2px 0 6px;
+}
+@keyframes flash-deny {
+  from {
+    box-shadow: 0 0 0 2px var(--bad);
+    background-color: color-mix(in srgb, var(--bad) 35%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+button.flash-deny {
+  animation: flash-deny 0.6s ease-out;
+}

@@ -283,6 +283,7 @@ function planetProd(p) {
 
   // Add buttons in their own column, so they stay put as the queue grows.
   let add =
+    (G.notice ? `<p class="bd notice" role=alert>${G.notice}</p>` : '') +
     `<p class=mu>Command points: <b>${cpUsed(0)} / ${cpCap(0)}</b></p>` +
     '<button data-a=aq data-v=fac>+ Factory</button><button data-a=aq data-v=mine>+ Mine</button>' +
     `<button data-a=aq data-v=def>+ Defense (${defTier(P).n}) ${cf(DEF_COST)}</button>` +
@@ -830,7 +831,9 @@ function topBar() {
   const alerts = latest ? latest.ev.filter(e => e.k == 'alert' || e.k == 'warn').length : 0;
   return (
     `<b class=turn>Turn ${G.turn}</b>` +
-    (alerts ? `<button data-a=scr data-v=rep class=alerts title="Alerts and warnings this turn">\u26a0 ${alerts}</button>` : '') +
+    // The alerts button always takes its place (hidden when there are none), so the Game and End
+    // turn buttons never move.
+    `<button data-a=scr data-v=rep class="alerts ${alerts ? '' : 'none'}" title="Alerts and warnings this turn" ${alerts ? '' : 'tabindex=-1 aria-hidden=true'}>\u26a0 ${alerts || 0}</button>` +
     '<button data-a=menu>Game</button><button data-a=end class="on endturn">End turn</button>'
   );
 }
@@ -1007,7 +1010,7 @@ function flashFeedback() {
   G.flash = null;
   if (f) {
     const sel = `[data-a="${f.a}"]` + (f.v != null ? `[data-v="${CSS.escape(f.v)}"]` : '') + (f.i != null ? `[data-i="${CSS.escape(f.i)}"]` : '');
-    document.querySelectorAll(sel).forEach(el => el.classList.add('flash'));
+    document.querySelectorAll(sel).forEach(el => el.classList.add(f.deny ? 'flash-deny' : 'flash'));
   }
   if (G.flashRow != null) {
     const rows = document.querySelectorAll('.pq .row');
@@ -1103,6 +1106,7 @@ document.addEventListener('click', e => {
   }
   if (introAction(a, v)) return; // start screens (see intro.js)
   if (!G) return;
+  G.notice = null; // a "couldn't do that" message lasts until the next click
   const P = G.P[0];
   const p = G.pl[G.sel];
   const f = fl();
@@ -1145,8 +1149,15 @@ document.addEventListener('click', e => {
     const n = t => p.q.filter(i => i.t == t).length;
     const limit = t => (t == 'def' ? defCap(p) : slots(p));
     const full = t => (t == 'fac' ? p.fac : t == 'mine' ? p.mn : p.def || 0) + n(t) >= limit(t);
-    if (['fac', 'mine', 'def'].includes(v) && full(v)) log(v == 'def' ? 'This world can\'t man any more defenses yet.' : 'Not enough population to run more.');
-    else {
+    if (['fac', 'mine', 'def'].includes(v) && full(v)) {
+      // Say why nothing was added, next to the buttons (and flash the button red).
+      G.notice =
+        v == 'def'
+          ? `${p.n} can't man any more defenses yet (limit ${defCap(p)}: 1 per ${DEF_PER_POP}k people and 1 per ${DEF_PER_FAC} working factories).`
+          : `Not enough people on ${p.n} to run more ${v == 'fac' ? 'factories' : 'mines'} (room for ${slots(p)}, counting what's queued).`;
+      log(G.notice);
+      G.deny = true;
+    } else {
       q(p, v, +b.dataset.i);
       G.flashRow = p.q.length - 1; // highlight the new queue item
     }
@@ -1290,7 +1301,8 @@ document.addEventListener('click', e => {
     G.sub.design = 'list';
   } else return;
   // The panels are redrawn, so the clicked button is a new element: flash it after rendering.
-  G.flash = { a, v, i: b.dataset.i };
+  G.flash = { a, v, i: b.dataset.i, deny: G.deny };
+  G.deny = false;
   render();
 });
 
