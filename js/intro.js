@@ -310,7 +310,8 @@ function introHelp(back) {
       '<p>Your worlds make <b>goods</b> from their population and factories, and their mines produce three minerals: ' +
         '<b>transition metals</b>, <b>noble metals</b> and <b>light elements</b>. ' +
         'Each world builds from its own <b>production queue</b> of factories, mines, defenses, scanners and ships. ' +
-        'Add items on the world’s Production tab; they’re paid for in order from that world’s goods and mineral stockpile.</p>' +
+        'Add items on the world’s Production tab; they’re paid for in order from that world’s goods and mineral stockpile. ' +
+        'Factories and mines need people to run them, and a world can only man so many defenses for its size; any goods its queue can\u2019t use go to research.</p>' +
         '<p>To save managing every queue by hand, give a world a <b>production plan</b> (auto-build), also on its Production tab. ' +
         'The plan keeps the queue topped up with mines and factories, the best scanner you can build, and as many defenses and guard ships as you choose.</p>'
     ) +
@@ -325,7 +326,7 @@ function introHelp(back) {
       '<p>Design ship classes from a hull and parts: engines, weapons, armor, shields, scanners, cloaks and colonists. ' +
         'Ships travel in <b>fleets</b>: select a fleet, then choose a world or a point in space as its destination. ' +
         'Colony ships settle unclaimed worlds or invade rival ones. ' +
-        'Your <b>command points</b> limit the size of your navy; research Logistics to raise them.</p>',
+        'Your <b>command points</b> limit the size of your navy; you gain more with each world you hold, every 10 factories and each level of Logistics research.</p>',
       ILLO.fleets
     ) +
     sec(
