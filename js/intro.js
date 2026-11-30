@@ -188,12 +188,10 @@ const ILLO = {
     '<circle cx=190 cy=26 r=5 fill=none stroke="#6b76a8" stroke-width=1.5 />' +
     '<g fill="#8a94c0" font-size=10 text-anchor=middle><text x=25 y=50>yours</text><text x=80 y=50>rival</text><text x=135 y=50>habitable</text><text x=190 y=50>unknown</text></g></svg>',
   scan:
-    '<svg viewBox="0 0 220 120" class=illo role=img aria-label="Scanner ranges">' +
+    '<svg viewBox="0 0 220 120" class=illo role=img aria-label="Scanner zones: detect (outer) and identify (inner)">' +
     '<defs><radialGradient id=ig><stop offset="0" stop-color="#ffe14d" stop-opacity=".12"/><stop offset=".85" stop-color="#ffe14d" stop-opacity=".08"/><stop offset="1" stop-color="#ffe14d" stop-opacity=".3"/></radialGradient>' +
     '<radialGradient id=dg><stop offset=".4" stop-color="#ff6a3d" stop-opacity=".04"/><stop offset=".92" stop-color="#ff6a3d" stop-opacity=".05"/><stop offset="1" stop-color="#ff6a3d" stop-opacity=".35"/></radialGradient></defs>' +
-    '<circle cx=70 cy=60 r=55 fill="url(#dg)"/><circle cx=70 cy=60 r=24 fill="url(#ig)"/><circle cx=70 cy=60 r=4 fill="#4fd1c5"/>' +
-    '<g font-size=10><text x=135 y=48 fill="#ff6a3d">detect: you see</text><text x=135 y=60 fill="#ff6a3d">something is there</text>' +
-    '<text x=135 y=80 fill="#ffe14d">identify: you see</text><text x=135 y=92 fill="#ffe14d">what it is</text></g></svg>',
+    '<circle cx=110 cy=60 r=55 fill="url(#dg)"/><circle cx=110 cy=60 r=24 fill="url(#ig)"/><circle cx=110 cy=60 r=4 fill="#4fd1c5"/></svg>',
   territory:
     '<svg viewBox="0 0 220 90" class=illo role=img aria-label="Territory">' +
     '<path d="M20 45 C20 15 70 10 95 25 C120 35 150 20 175 35 C200 50 190 80 160 78 C130 76 110 70 85 75 C50 82 20 72 20 45 Z" fill="#4fd1c5" fill-opacity=".1" stroke="#4fd1c5" stroke-opacity=".5" stroke-dasharray="2 4"/>' +
@@ -205,10 +203,9 @@ const ILLO = {
     '<polygon points="0,-5.5 4.5,3.5 -4.5,3.5" fill="#4fd1c5" transform="translate(110 38) rotate(88)"/>' +
     '<circle cx=185 cy=35 r=5 fill=none stroke="#6b76a8" stroke-width=1.5 /><rect x=128 y=46 width=72 height=14 fill="#000" opacity=.75 /><text x=132 y=56 font-size=10 fill="#dfe6ff">75 ly · 3 turns</text></svg>',
   combat:
-    '<svg viewBox="0 0 220 60" class=illo role=img aria-label="Battle marker">' +
-    '<g stroke="#e5604d" stroke-width=2 opacity=.85><line x1=40 y1=20 x2=60 y2=40 /><line x1=60 y1=20 x2=40 y2=40 /></g>' +
-    '<circle cx=50 cy=30 r=13 fill=none stroke="#e5604d" stroke-opacity=.55 /><circle cx=50 cy=30 r=5 fill="#f6ad55"/>' +
-    '<text x=80 y=34 font-size=10 fill="#8a94c0">a battle happened here last turn</text></svg>',
+    '<svg viewBox="0 0 220 60" class=illo role=img aria-label="Battle marker on a world">' +
+    '<g stroke="#e5604d" stroke-width=2 opacity=.85><line x1=100 y1=20 x2=120 y2=40 /><line x1=120 y1=20 x2=100 y2=40 /></g>' +
+    '<circle cx=110 cy=30 r=13 fill=none stroke="#e5604d" stroke-opacity=.55 /><circle cx=110 cy=30 r=5 fill="#f6ad55"/></svg>',
 };
 
 function introHelp(back) {
@@ -217,47 +214,60 @@ function introHelp(back) {
   return (
     back +
     '<h1>How to play</h1>' +
-    '<p>You lead one of three empires in a spiral galaxy. Each turn you give orders, then press <b>End turn</b>: ' +
-    'everyone’s orders happen at once and you get a report of what happened.</p>' +
-    sec('Winning', `<p>Hold half the worlds in the galaxy, or be the last empire with worlds or colony ships.</p>`) +
+    '<p>You lead one of three empires competing for a spiral galaxy. Each turn, give your orders, then press <b>End turn</b>. ' +
+    'Every empire’s orders are carried out at the same time, and you receive a report on what happened.</p>' +
+    sec('Winning', '<p>Control half the worlds in the galaxy, or be the last empire left with worlds or colony ships.</p>') +
     sec(
       'Worlds',
-      '<p>Each world suits your race to a degree (its <b>habitability</b>), which caps how many people can live there. ' +
-        'Scouting a world tells you roughly how habitable it is; parking a ship there for a turn surveys it exactly, with its minerals.</p>',
+      '<p>Each world suits your race to a different degree: its <b>habitability</b>, which limits how many people can live there. ' +
+        'A scanner passing nearby gives you a rough idea of a world’s habitability. ' +
+        'For an exact survey, including its minerals, keep a ship in orbit there for a turn.</p>',
       ILLO.worlds
     ) +
     sec(
       'Economy and production',
-      '<p>Worlds make <b>goods</b> from their people and factories, and dig <b>minerals</b> (transition, noble and light) with mines. ' +
-        'Each world has a <b>production queue</b>: factories, mines, defenses, scanners and ships. ' +
-        'A <b>production plan</b> (auto-build) can keep a queue topped up for you. A share of goods goes to <b>research</b>.</p>'
+      '<p>Your worlds make <b>goods</b> from their population and factories, and their mines produce three minerals: ' +
+        '<b>transition metals</b>, <b>noble metals</b> and <b>light elements</b>. ' +
+        'Each world builds from its own <b>production queue</b> of factories, mines, defenses, scanners and ships. ' +
+        'Add items on the world’s Production tab; they’re paid for in order from that world’s goods and mineral stockpile.</p>' +
+        '<p>To save managing every queue by hand, give a world a <b>production plan</b> (auto-build), also on its Production tab. ' +
+        'The plan keeps the queue topped up with mines and factories, the best scanner you can build, and as many defenses and guard ships as you choose.</p>'
+    ) +
+    sec(
+      'Research',
+      '<p>On the Research screen, set the share of your goods spent on research, then pick a <b>focus</b> field and how much of your research it gets; ' +
+        'the rest is shared among the other fields. Each level improves weapons, engines, armor, the economy, scanners, stealth or logistics, ' +
+        'and many levels unlock new ship parts, hulls, scanners and defenses.</p>'
     ) +
     sec(
       'Ships and fleets',
-      '<p>Design ship classes from hulls and parts (engines, weapons, armor, shields, scanners, cloaks, colonists). ' +
-        'Ships form <b>fleets</b>: select one and set a destination, a world or a point in space. ' +
-        'Colony ships settle unclaimed worlds or invade enemy ones. Your <b>command points</b> limit how many ships you can field.</p>',
+      '<p>Design ship classes from a hull and parts: engines, weapons, armor, shields, scanners, cloaks and colonists. ' +
+        'Ships travel in <b>fleets</b>: select a fleet, then choose a world or a point in space as its destination. ' +
+        'Colony ships settle unclaimed worlds or invade rival ones. ' +
+        'Your <b>command points</b> limit the size of your navy; research Logistics to raise them.</p>',
       ILLO.fleets
     ) +
     sec(
       'Scanning and stealth',
-      '<p>You only see what your scanners see. The orange zone <b>detects</b> things; the smaller yellow zone <b>identifies</b> them. ' +
-        'Cloaks shrink the distance enemies can see your ships from; jammers make them harder to identify. ' +
-        'Scanning actively sees further but gives your fleet away.</p>',
+      '<p>You only see what your scanners see. Within the outer zone they <b class=detect>detect</b> fleets and worlds; ' +
+        'within the inner zone they also <b class=identify>identify</b> them, revealing what they are. ' +
+        'Cloaks shrink the distance at which enemies can spot your ships, and jammers make them harder to identify. ' +
+        'Scanning actively reaches further but makes your fleet easier to spot.</p>',
       ILLO.scan
     ) +
-    sec('Territory', '<p>Your worlds claim the space around them; nearby worlds merge into larger regions. Shown with dotted borders.</p>', ILLO.territory) +
+    sec('Territory', '<p>Each world claims the space around it, and nearby worlds merge into larger regions, shown with dotted borders.</p>', ILLO.territory) +
     sec(
       'Combat',
-      '<p>Fleets of rival empires in the same place fight. Small ships evade more fire; shields blunt beams, jammers blunt missiles. ' +
-        'Attacking a world hits its ships and defenses first; you can order a <b>bombardment</b> of its people, then <b>invade</b> with colony ships ' +
-        '(the troops fight over several turns). Damaged ships repair at your worlds.</p>',
+      '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, shields weaken beams, and jammers weaken missiles. ' +
+        'When you attack a world, its ships and defenses are hit first; you can then order a <b>bombardment</b> of its population ' +
+        'and <b>invade</b> with colony ships, whose troops fight over several turns. Damaged ships are repaired at your worlds.</p>' +
+        '<p>A red cross marks where a battle took place last turn; select the world to open the battle summary.</p>',
       ILLO.combat
     ) +
     sec(
       'Controls',
-      '<p>Drag to pan, scroll or pinch to zoom. Tap a world or fleet to select it; tap empty space or press <b>Esc</b> to deselect. ' +
-        'The left rail opens each screen; the card at the top right shows your selection.</p>'
+      '<p>Drag to pan; scroll or pinch to zoom. Click a world or fleet to select it, and click empty space or press <b>Esc</b> to deselect. ' +
+        'The buttons on the left open each screen, and the card at the top right shows your selection.</p>'
     ) +
     back
   );
