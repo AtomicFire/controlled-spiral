@@ -62,16 +62,88 @@ const scanShowing = () => {
 // Cached background layer (see draw).
 let BG = { key: null, cv: null };
 
-// Faint background stars, fixed for each galaxy (worked out from its rotation, not saved).
-let SPECKS = { key: null, list: [] };
-function specks() {
-  if (SPECKS.key === GAL.rot) return SPECKS.list;
-  let seed = Math.floor((GAL.rot || 1) * 1e6) || 1;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const list = [];
-  for (let i = 0; i < 420; i++) list.push({ x: (rnd() * 1.6 - 0.3) * GW, y: (rnd() * 1.6 - 0.3) * GH, a: 0.12 + rnd() * 0.4, s: rnd() < 0.85 ? 1 : 1.6 });
-  SPECKS = { key: GAL.rot, list };
-  return list;
+// Deep background: faint stars and a few distant spiral galaxies. They're far away, so they
+// aren't tied to the galaxy map: each layer is a pre-drawn tile repeated across the whole
+// window (so there's never an edge, however far you zoom out), and it shifts only slightly as
+// you pan and zoom (parallax), which makes it feel distant.
+const STAR_TILE = 1024; // px
+const GALAXY_TILE = [2300, 1500]; // px; large, so the few galaxies don't obviously repeat
+const STAR_PARALLAX = 0.18;
+const GALAXY_PARALLAX = 0.08;
+let DEEP = { key: null };
+
+// A seeded random number generator, so each game's background is fixed (from its rotation).
+function seeded(seed) {
+  let s = Math.floor(seed * 1e6) % 2147483646 || 1;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+
+// One distant galaxy as a small sprite: a soft core and two diffuse spiral arms, flattened.
+function galaxySprite(rnd, hue) {
+  const S = 240;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.translate(S / 2, S / 2);
+  g.scale(1, 0.35 + rnd() * 0.45); // tilt
+  g.rotate(rnd() * Math.PI * 2);
+  g.globalCompositeOperation = 'lighter';
+  const blob = (x, y, r, a, col) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(${col},${a})`);
+    gr.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gr;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  const wind = 2.2 + rnd() * 1.5;
+  for (let arm = 0; arm < 2; arm++) {
+    for (let t = 0.04; t < 1; t += 0.012) {
+      const ang = arm * Math.PI + t * wind * Math.PI;
+      const rad = (S / 2 - 18) * t;
+      const jitter = (rnd() - 0.5) * 8 * t;
+      blob(Math.cos(ang) * rad + jitter, Math.sin(ang) * rad + jitter, 10 + 8 * t, 0.07 * (1 - t), hue);
+    }
+  }
+  blob(0, 0, S * 0.22, 0.5, '255,238,210');
+  blob(0, 0, S * 0.08, 0.6, '255,248,235');
+  return cv;
+}
+
+// Build the two background tiles for this game (stars, galaxies).
+function deepTiles() {
+  if (DEEP.key === GAL.rot) return DEEP;
+  const rnd = seeded(GAL.rot || 0.123);
+  const stars = document.createElement('canvas');
+  stars.width = stars.height = STAR_TILE;
+  const sg = stars.getContext('2d');
+  for (let i = 0; i < 700; i++) {
+    sg.globalAlpha = 0.1 + rnd() * 0.42;
+    sg.fillStyle = rnd() < 0.15 ? '#ffe9c8' : '#c8d0ff';
+    const size = rnd() < 0.88 ? 1 : 1.6;
+    sg.fillRect(rnd() * STAR_TILE, rnd() * STAR_TILE, size, size);
+  }
+  const gal = document.createElement('canvas');
+  [gal.width, gal.height] = GALAXY_TILE;
+  const gg = gal.getContext('2d');
+  const hues = ['170,180,255', '200,170,255', '255,200,170', '160,210,255'];
+  for (let i = 0; i < 4; i++) {
+    const sp = galaxySprite(rnd, hues[i % hues.length]);
+    const size = 70 + rnd() * 110;
+    gg.globalAlpha = 0.16 + rnd() * 0.16;
+    // Spread them out: one per quarter of the tile, kept away from its edges.
+    const qx = (i % 2) * 0.5 + 0.1 + rnd() * 0.3;
+    const qy = Math.floor(i / 2) * 0.5 + 0.1 + rnd() * 0.3;
+    gg.drawImage(sp, qx * GALAXY_TILE[0] - size / 2, qy * GALAXY_TILE[1] - size / 2, size, size);
+  }
+  DEEP = { key: GAL.rot, stars, gal };
+  return DEEP;
+}
+
+// Repeat a tile across the window, shifted by the map offset x parallax.
+function drawTiled(x, img, w, h, W, H, k) {
+  const ox = ((((G.ox || 0) * k) % w) + w) % w;
+  const oy = ((((G.oy || 0) * k) % h) + h) % h;
+  for (let tx = ox - w; tx < W; tx += w) for (let ty = oy - h; ty < H; ty += h) x.drawImage(img, tx, ty);
 }
 
 function draw() {
@@ -146,11 +218,9 @@ function draw() {
     // around every star so the spiral arms show.
     x.fillStyle = '#000';
     x.fillRect(0, 0, r.width, r.height);
-    for (const s of specks()) {
-      x.globalAlpha = s.a;
-      x.fillStyle = '#c8d0ff';
-      x.fillRect(X(s.x), Y(s.y), s.s, s.s);
-    }
+    const deep = deepTiles();
+    drawTiled(x, deep.gal, GALAXY_TILE[0], GALAXY_TILE[1], r.width, r.height, GALAXY_PARALLAX);
+    drawTiled(x, deep.stars, STAR_TILE, STAR_TILE, r.width, r.height, STAR_PARALLAX);
     x.globalAlpha = 1;
     const rMax = (GW / 2 - 40) * sc;
     const tilt = (GH / 2 - 30) / (GW / 2 - 40);
