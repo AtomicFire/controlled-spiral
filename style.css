@@ -43,34 +43,22 @@
   }
 }
 
-/* Layout: top bar, map, then the tabbed panel. */
+/* Layout: the map fills the whole window; the UI layer floats over it. The UI layer itself
+   ignores the mouse (so the map stays usable between panels); only the panels take clicks. */
 html,
 body {
   height: 100%;
   margin: 0;
+  overflow: hidden;
 }
 body {
   background: var(--bg);
   color: var(--tx);
   font: 15px/1.35 'Barlow Semi Condensed', system-ui, sans-serif;
-  display: flex;
-  flex-direction: column;
-}
-#top {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--ln);
-}
-#hud {
-  font-weight: 600;
 }
 #map {
-  flex: 1 1 44%;
-  min-height: 0;
-  position: relative;
+  position: fixed;
+  inset: 0;
 }
 canvas {
   width: 100%;
@@ -78,21 +66,218 @@ canvas {
   display: block;
   touch-action: none;
 }
-#panel {
-  flex: 0 0 42%;
-  overflow: auto;
-  border-top: 1px solid var(--ln);
-  background: var(--pn);
-  padding: 0 12px 12px;
-}
-#tabs {
+
+#ui {
+  position: fixed;
+  inset: 0;
+  padding: 10px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+#ui .panel,
+#rail {
+  pointer-events: auto;
+}
+#main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+#left,
+#right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+#left {
+  align-items: flex-start;
+}
+#right {
+  width: min(420px, 46vw);
+}
+
+/* Panels: translucent so the map shows through. */
+.panel {
+  background: color-mix(in srgb, var(--pn) 88%, transparent);
+  border: 1px solid var(--ln);
+  border-radius: 10px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+.panel:empty {
+  display: none;
+}
+
+/* Top bar: empire summary, alerts, game menu and End turn. */
+#top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  flex-wrap: wrap;
+}
+#top .st {
+  padding: 0 10px;
+  border-right: 1px solid var(--ln);
+  white-space: nowrap;
+}
+#top .st:last-of-type {
+  border-right: 0;
+}
+#top .acts {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+#top button {
+  margin: 0;
+}
+.alerts {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+/* Left rail: map tools, then buttons that open each screen in the detail panel. */
+#rail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#rail button {
+  margin: 0;
+  min-width: 52px;
+  padding: 4px 6px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--pn) 88%, transparent);
+}
+#rail button.on {
+  background: var(--p0);
+  color: #06231f;
+}
+#rail hr {
+  border: 0;
+  height: 6px;
+  margin: 0;
+}
+#toast {
+  margin-top: auto;
+  max-width: 280px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+/* Right column: the selection card on top, the detail panel anchored to the bottom (it grows
+   upward with its content, and scrolls inside when there's too much). */
+#sel {
+  flex: 0 0 auto;
+  max-height: 40%;
+  overflow: auto;
+}
+#detail {
+  margin-top: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+#dhead {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  position: sticky;
-  top: 0;
-  background: var(--pn);
-  padding: 8px 0;
-  overflow-x: auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ln);
+}
+#dhead b {
+  flex: 1;
+}
+#dhead button {
+  margin: 0;
+  padding: 2px 9px;
+}
+#body {
+  overflow: auto;
+  padding: 0 12px 12px;
+  min-height: 0;
+}
+#detail.closed #body {
+  display: none;
+}
+#detail.closed #dhead {
+  border-bottom: 0;
+}
+
+/* Selection card */
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-head b {
+  font-size: 17px;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+.card-stats div > span:first-child {
+  display: block;
+  font-size: 12px;
+  color: var(--mu);
+}
+
+/* Phones and narrow windows: panels stack at the bottom like a drawer, and the rail becomes a
+   row under the top bar. */
+@media (max-width: 700px) {
+  #main {
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  #left {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+  }
+  /* The rail becomes a scrolling row under the top bar. */
+  #rail {
+    flex-direction: row;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 2px;
+  }
+  #rail button {
+    min-width: 0;
+    flex: 0 0 auto;
+  }
+  #rail hr {
+    width: 6px;
+    height: auto;
+  }
+  #right {
+    width: 100%;
+    max-height: 62%;
+  }
+  #sel {
+    max-height: 30vh;
+  }
+  #top .wide {
+    display: none;
+  }
 }
 
 /* Controls */
@@ -108,7 +293,7 @@ input[type='text'] {
   margin: 2px 4px 2px 0;
 }
 button.on,
-#end {
+.endturn {
   background: var(--p0);
   color: #06231f;
   border-color: var(--p0);
@@ -177,32 +362,6 @@ p {
   text-align: left;
   margin: 8px 0;
   padding: 10px 12px;
-}
-
-/* Map controls and layer menu */
-#mc {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-#mc button {
-  margin: 0;
-  min-width: 48px;
-  background: var(--pn);
-  opacity: 0.92;
-}
-#lyr {
-  position: absolute;
-  top: 6px;
-  right: 64px;
-  background: var(--pn);
-  border: 1px solid var(--ln);
-  border-radius: 6px;
-  padding: 6px 10px;
-  display: none;
 }
 
 /* Sub-tabs inside a tab (e.g. Planet: Info / Fleets / Production) */
@@ -306,10 +465,7 @@ button.here {
   padding: 6px 8px;
   font-weight: 600;
 }
-#top > span {
-  display: flex;
-  gap: 4px;
-}
+
 .pq .row button {
   padding: 2px 7px;
   font-size: 13px;

@@ -1,6 +1,28 @@
 // Galaxy map: drawing, tapping, panning and zooming.
 // The galaxy is GW x GH ly (see data.js). G.sc is pixels per ly; G.ox/G.oy is the screen offset.
 
+// The part of the window the map should frame: the window minus the panels around its edges
+// (top bar, left rail, right column; on narrow screens the right column sits at the bottom).
+// Returns the centre of that area and its size, in screen pixels.
+function mapView(r) {
+  const rect = id => ($('#' + id) && $('#' + id).offsetParent ? $('#' + id).getBoundingClientRect() : null);
+  const top = rect('top');
+  const rail = rect('rail');
+  const right = rect('right');
+  const narrow = innerWidth <= 700;
+  let l = rail && !narrow ? rail.right + 8 : 0;
+  let t = narrow && rail ? rail.bottom + 8 : top ? top.bottom + 8 : 0;
+  let rr2 = r.width;
+  let b = r.height;
+  if (right && right.width > 0) {
+    if (!narrow) rr2 = right.left - 8;
+    else b = Math.min(b, right.top - 8);
+  }
+  const w = Math.max(100, rr2 - l);
+  const h = Math.max(100, b - t);
+  return { x: l + w / 2, y: t + h / 2, w, h };
+}
+
 function draw() {
   const c = $('#cv');
   const r = c.getBoundingClientRect();
@@ -11,10 +33,11 @@ function draw() {
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const L = G.ly;
-  const sc = Math.min(r.width / GW, r.height / GH) * (G.z || 1);
+  const v = mapView(r);
+  const sc = Math.min(v.w / GW, v.h / GH) * (G.z || 1);
   G.sc = sc;
-  G.ox = r.width / 2 - (G.cx == null ? GW / 2 : G.cx) * sc;
-  G.oy = r.height / 2 - (G.cy == null ? GH / 2 : G.cy) * sc;
+  G.ox = v.x - (G.cx == null ? GW / 2 : G.cx) * sc;
+  G.oy = v.y - (G.cy == null ? GH / 2 : G.cy) * sc;
 
   const X = v => G.ox + v * sc; // galaxy -> screen
   const Y = v => G.oy + v * sc;
@@ -368,8 +391,11 @@ $('#cv').addEventListener('click', e => {
       .map(f => [Math.hypot(f._x - cx, f._y - cy), f])
       .sort((a, b) => a[0] - b[0])[0];
     if (f && f[0] < 12) {
+      // Select the fleet: the selection card shows it. The detail panel only follows along if
+      // it's already showing a world or fleet.
       G.fsel = f[1].id;
-      G.tab = 'fleet';
+      G.focus = 'fleet';
+      if (G.tab == 'planet') G.tab = 'fleet';
       return render();
     }
   }
@@ -396,11 +422,12 @@ $('#cv').addEventListener('click', e => {
     }
     G.arm = false;
     G.hover = null;
-    G.tab = 'fleet';
+    G.focus = 'fleet';
   } else {
     if (!onPlanet) return;
     G.sel = p.id;
-    G.tab = 'planet';
+    G.focus = 'planet';
+    if (G.tab == 'fleet') G.tab = 'planet';
   }
   render();
 });
@@ -417,9 +444,10 @@ function zoomAt(sx, sy, z) {
   if (G.z == 1) {
     G.cx = G.cy = null;
   } else {
-    const sc = Math.min(r.width / GW, r.height / GH) * G.z;
-    G.cx = wx - (px - r.width / 2) / sc;
-    G.cy = wy - (py - r.height / 2) / sc;
+    const v = mapView(r);
+    const sc = Math.min(v.w / GW, v.h / GH) * G.z;
+    G.cx = wx - (px - v.x) / sc;
+    G.cy = wy - (py - v.y) / sc;
   }
   draw();
 }

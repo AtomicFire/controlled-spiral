@@ -8,29 +8,26 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div id="top">
-      <div id="hud"></div>
-      <span>
-        <button data-a=menu>Game</button>
-        <button id="end">End turn</button>
-      </span>
-    </div>
+    <!-- The map fills the whole window. Everything else floats over it in panels (see the
+         PANELS list in js/ui.js for what each one shows, and style.css for where it sits). -->
+    <div id="map"><canvas id="cv"></canvas></div>
 
-    <div id="map">
-      <canvas id="cv"></canvas>
-      <div id="mc">
-        <button data-a="zi">Zoom +</button>
-        <button data-a="zo">Zoom -</button>
-        <button data-a="zf">Fit</button>
-        <button data-a="zc">Center</button>
-        <button data-a="lyo">Layers</button>
+    <div id="ui">
+      <div id="top" class="panel"></div>
+      <div id="main">
+        <div id="left">
+          <div id="rail"></div>
+          <div id="lyr" class="panel"></div>
+          <div id="toast" class="panel"></div>
+        </div>
+        <div id="right">
+          <div id="sel" class="panel"></div>
+          <div id="detail" class="panel">
+            <div id="dhead"></div>
+            <div id="body"></div>
+          </div>
+        </div>
       </div>
-      <div id="lyr"></div>
-    </div>
-
-    <div id="panel">
-      <div id="tabs"></div>
-      <div id="body"></div>
     </div>
 
     <!-- Overlays: turn report pop-up, and intro / game-over screen -->

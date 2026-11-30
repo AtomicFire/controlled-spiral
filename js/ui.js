@@ -802,35 +802,67 @@ function battleSummary(b) {
   return s + '<p><button data-a=batx class=on>Close</button></p></div>';
 }
 
-// ---------- Render ----------
+// ---------- Panels ----------
+// The map fills the window; these panels float over it. Each panel is a function that returns
+// its HTML (an empty string hides it). render() fills every element listed in PANELS, then
+// the detail panel. Where each panel sits is set in style.css, so the layout can change there.
 
-function render() {
+// Screens shown in the detail panel: id, rail label, title, and the function that draws it.
+const SCREENS = [
+  ['rep', 'Report', 'Turn report', () => pRep()],
+  ['planet', 'World', 'World', () => pPlanet()],
+  ['fleet', 'Fleets', 'Fleets', () => pFleet()],
+  ['emp', 'Empire', 'Empire', () => pEmp()],
+  ['design', 'Designs', 'Ship designs', () => pDesign()],
+  ['res', 'Research', 'Research', () => pRes()],
+  ['log', 'Log', 'Log', () => pLog()],
+];
+const screen = id => SCREENS.find(s => s[0] == id) || SCREENS[0];
+const detailOpen = () => G.dOpen !== false;
+
+// Top bar: empire summary, alerts, game menu and End turn.
+function topBar() {
+  const P = G.P[0];
   const own = G.pl.filter(p => p.o == 0);
-  $('#hud').textContent =
-    `Turn ${G.turn}: ${own.length} worlds, ${own.reduce((a, p) => a + res(p), 0)} goods, ${cpUsed(0)}/${cpCap(G.P[0])} CP`;
+  const minerals = [0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0));
+  const st = researchStats(P);
+  const pts = st.perTurn * researchShare(P)[P.fld];
+  const left = pts ? Math.ceil((rc(P.t[P.fld]) - P.rp[P.fld]) / pts) : null;
+  const latest = G.reps[0];
+  const alerts = latest ? latest.ev.filter(e => e.k == 'alert' || e.k == 'warn').length : 0;
+  return (
+    `<span class=st><b>Turn ${G.turn}</b></span>` +
+    `<span class=st title="Worlds you hold / worlds needed to win">Worlds ${own.length}/${WIN}</span>` +
+    `<span class=st title="Goods made per turn">Goods <span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span></span>` +
+    `<span class="st wide" title="Minerals stockpiled (${MINERALS})">${cf(minerals, 1, Math.floor)}</span>` +
+    `<span class=st title="Command points used / limit">CP ${cpUsed(0)}/${cpCap(P)}</span>` +
+    `<span class="st wide" title="Research focus">${FLD[P.fld]} ${P.t[P.fld] + 1}${left != null ? ': ' + turnsText(left) : ''}</span>` +
+    '<span class=acts>' +
+    (alerts ? `<button data-a=scr data-v=rep class=alerts title="Alerts and warnings this turn">⚠ ${alerts}</button>` : '') +
+    '<button data-a=menu>Game</button><button data-a=end class="on endturn">End turn</button></span>'
+  );
+}
 
-  const latest = G.reps[0] ? G.reps[0].ev.filter(e => shown(e.k)).length : null;
-  const tabs = [
-    ['rep', 'Report' + (latest != null ? ' (' + latest + ')' : '')],
-    ['planet', 'Planet'],
-    ['fleet', 'Fleets'],
-    ['emp', 'Empire'],
-    ['design', 'Designs'],
-    ['res', 'Research'],
-    ['log', 'Log'],
-  ];
-  $('#tabs').innerHTML = tabs
-    .map(([k, l]) => `<button data-a=tab data-v=${k} class="${G.tab == k ? 'on' : ''}">${l}</button>`)
-    .join('');
-  $('#body').innerHTML = { planet: pPlanet, fleet: pFleet, emp: pEmp, design: pDesign, res: pRes, log: pLog, rep: pRep }[G.tab]();
+// Left rail: map tools, then one button per screen (opens it in the detail panel, or hides
+// the panel if that screen is already showing).
+function railPanel() {
+  const tool = (a, l, t) => `<button data-a=${a} title="${t}">${l}</button>`;
+  return (
+    tool('zi', '+', 'Zoom in') +
+    tool('zo', '−', 'Zoom out') +
+    tool('zf', 'Fit', 'Show the whole galaxy') +
+    tool('zc', 'Centre', 'Centre on the selection') +
+    `<button data-a=lyo class="${G.lyo ? 'on' : ''}" title="Map layers">Layers</button>` +
+    '<hr>' +
+    SCREENS.map(
+      ([k, l, t]) => `<button data-a=scr data-v=${k} title="${t}" class="${G.tab == k && detailOpen() ? 'on' : ''}">${l}</button>`
+    ).join('')
+  );
+}
 
-  // Start each tab (and each new report) scrolled to the top so nothing is missed.
-  if (G.tab != G.shownTab || G.scrollTop) $('#panel').scrollTop = 0;
-  G.shownTab = G.tab;
-  G.scrollTop = false;
-
-  // Map layer toggles.
-  $('#lyr').style.display = G.lyo ? 'block' : 'none';
+// Map layer toggles (shown when the Layers button is on).
+function layerMenu() {
+  if (!G.lyo) return '';
   const layers = [
     ['scan', 'Scanner ranges'],
     ['fleets', 'Fleets'],
@@ -839,15 +871,102 @@ function render() {
     ['hab', 'Habitability colours'],
     ['terr', 'Territory borders'],
   ];
-  $('#lyr').innerHTML = layers
-    .map(
-      ([k, l]) =>
-        `<label style='display:block'><input type=checkbox data-a=ly data-v=${k} ${G.ly[k] ? 'checked' : ''}> ${l}</label>`
-    )
+  return layers
+    .map(([k, l]) => `<label style='display:block'><input type=checkbox data-a=ly data-v=${k} ${G.ly[k] ? 'checked' : ''}> ${l}</label>`)
     .join('');
+}
+
+// Selection card: the world or fleet you last picked, with its key facts and actions.
+function selCard() {
+  const f = G.focus == 'fleet' && G.fl.find(x => x.id == G.fsel && (x.o == 0 || detFleet(x) > 0));
+  if (f) return fleetCard(f);
+  const p = G.focus != 'none' && G.pl[G.sel];
+  return p ? worldCard(p) : '';
+}
+
+const closeBtn = '<button data-a=selx title="Close" style="margin-left:auto;padding:0 8px">×</button>';
+
+function worldCard(p) {
+  const k = p.k;
+  const owner = p.o == 0 ? 0 : k && k.o >= 0 ? k.o : -1;
+  const colour = owner >= 0 ? `var(${COL[owner]})` : 'var(--un)';
+  let s = `<div class=card-head><span class=dot style="background:${colour}"></span><b>${p.n}</b>${worldTag(p)}${closeBtn}</div>`;
+  if (p.o == 0) {
+    s +=
+      '<div class=card-stats>' +
+      `<div><span>Population</span>${R0(p.pop)}k / ${cap(p)}k</div>` +
+      `<div><span>Goods</span><b class=r0 style="font-weight:400">${res(p)}</b></div>` +
+      `<div><span>Fac / mine / def</span>${p.fac} / ${p.mn} / ${p.def || 0}</div>` +
+      '</div>' +
+      `<p class=mu>${p.q.length ? 'Building ' + p.q[0].l + (p.q.length > 1 ? ` (+${p.q.length - 1} more)` : '') : '<span class=bd>Queue empty</span>'}${p.plan && p.plan.on ? ' · auto-build' : ''}</p>`;
+  } else {
+    const who = owner > 0 ? `<span style="color:var(${COL[owner]})">${NAMEP[owner]}</span>` : k ? 'Unclaimed' : 'Not scanned yet';
+    const pop = owner > 0 && k.pop != null ? ` · pop ${k.approx ? 'about ' : ''}${k.pop}k` : '';
+    s += `<p>${who}${pop}</p>${k ? `<p>${colonyInfo(p)}</p>` : ''}`;
+  }
+  const here = G.fl.filter(x => x.at == p.id && !moving(x) && (x.o == 0 || detFleet(x) > 0));
+  if (here.length) s += '<p class=mu style="margin-top:6px">Fleets here:</p>' + here.slice(0, 4).map(x => `<div>${fleetButton(x)}</div>`).join('');
+  s += '<p>' + `<button data-a=open data-v=planet:info>Details</button>`;
+  if (p.o == 0) s += `<button data-a=open data-v=planet:prod>Production</button>`;
+  return s + '</p>';
+}
+
+function fleetCard(f) {
+  const own = f.o == 0;
+  const t = fs(f);
+  const full = own || detFleet(f) == 2;
+  let s =
+    `<div class=card-head><span style="color:var(${COL[f.o]})">▲</span><b>${own ? fname(f) : NAMEP[f.o] + ' fleet'}</b>${closeBtn}</div>` +
+    `<p class=mu>${where(f)}${own && moving(f) ? ` · ${Math.ceil(dist(f, target(f)) / t.spd)} turns` : ''}</p>` +
+    `<p>${full ? desc(f) : shipCountText(f)}</p>`;
+  if (full) {
+    s +=
+      '<div class=card-stats>' +
+      `<div><span>Speed</span>${t.spd} ly</div><div><span>Attack</span>${R0(t.atk)}</div>` +
+      `<div><span>Armor</span>${R0(t.hp)}${t.hpMax > t.hp + 0.5 ? ' <span class=bd>dmg</span>' : ''}</div></div>`;
+  }
+  if (own) s += `<p><button data-a=open data-v=fleet:ships>Orders</button><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? 'Tap the map' : 'Set destination'}</button></p>`;
+  else s += `<p class=mu>${spottedText(f)}</p><p><button data-a=open data-v=fleet:ships>Details</button></p>`;
+  return s;
+}
+
+// Report toast: a one-line summary of the latest turn report until you've looked at it.
+function reportToast() {
+  const r = G.reps[0];
+  if (!r || G.toastSeen == r.t || (G.tab == 'rep' && detailOpen())) return '';
+  const ev = r.ev.filter(e => shown(e.k)).sort((a, b) => EO.indexOf(a.k) - EO.indexOf(b.k));
+  const first = ev[0] ? ev[0].t.replace(/<[^>]+>/g, '') : 'Nothing to report.';
+  const short = first.length > 90 ? first.slice(0, 88) + '…' : first;
+  return (
+    `<div data-a=scr data-v=rep title="Open the report"><b>Turn ${r.t} report</b> <span class=mu>· ${ev.length} item${ev.length == 1 ? '' : 's'}</span>` +
+    `<br><span class=mu>${short}</span></div>`
+  );
+}
+
+const PANELS = { top: topBar, rail: railPanel, lyr: layerMenu, sel: selCard, toast: reportToast };
+
+// The detail panel: the current screen, with a header to hide or show it.
+function renderDetail() {
+  const [id, , title, fn] = screen(G.tab);
+  const open = detailOpen();
+  $('#detail').classList.toggle('closed', !open);
+  $('#dhead').innerHTML = `<b>${title}</b><button data-a=dcol title="${open ? 'Hide' : 'Show'} this panel">${open ? '▾ Hide' : '▴ Show'}</button>`;
+  $('#body').innerHTML = open ? fn() : '';
+  if (id == 'rep' && open && G.reps[0]) G.toastSeen = G.reps[0].t;
+  // Start each screen (and each new report) scrolled to the top so nothing is missed.
+  if (G.tab != G.shownTab || G.scrollTop) $('#body').scrollTop = 0;
+  if (G.tab != G.shownTab) G.dOpen = true;
+  G.shownTab = G.tab;
+  G.scrollTop = false;
+}
+
+function render() {
+  if (G.tab != G.shownTab) G.dOpen = true; // switching screens shows the panel
+  renderDetail();
+  for (const id in PANELS) $('#' + id).innerHTML = PANELS[id]();
   draw();
 
-  // Game over screen. The headline is the latest log line minus its "T12:" prefix.
+  // Battle summary, game menu and game-over screens.
   const bat = G.bview != null && G.bat.find(b => b.id == G.bview);
   $('#rp').style.display = bat ? 'block' : 'none';
   if (bat) $('#rp').innerHTML = battleSummary(bat);
@@ -942,7 +1061,25 @@ document.addEventListener('click', e => {
   if (a == 'tab') {
     G.tab = v;
     G.arm = false;
-  } else if (a == 'sub') {
+  } else if (a == 'end') return endTurn();
+  else if (a == 'scr') {
+    // Rail buttons: open a screen, or hide the panel if it's already showing.
+    if (G.tab == v && detailOpen()) G.dOpen = false;
+    else {
+      G.tab = v;
+      G.dOpen = true;
+    }
+    G.arm = false;
+  } else if (a == 'dcol') G.dOpen = !detailOpen();
+  else if (a == 'open') {
+    // Open a screen and sub-tab, e.g. "planet:prod".
+    const [tab, sub] = v.split(':');
+    G.tab = tab;
+    if (sub) G.sub[tab] = sub;
+    G.dOpen = true;
+    G.scrollTop = true;
+  } else if (a == 'selx') G.focus = 'none';
+  else if (a == 'sub') {
     G.sub[b.dataset.k] = v;
     G.scrollTop = true;
   } else if (a == 'aq') {
@@ -980,13 +1117,16 @@ document.addEventListener('click', e => {
     if (f) f.ac = !f.ac;
   } else if (a == 'fs') {
     G.fsel = +v;
+    G.focus = 'fleet';
     G.arm = false;
     G.tab = 'fleet';
   } else if (a == 'pl') {
     G.sel = +v;
+    G.focus = 'planet';
     G.tab = 'planet';
   } else if (a == 'goto') {
     G.sel = +v;
+    G.focus = 'planet';
     G.tab = 'planet';
   } else if (a == 'arm') {
     G.arm = !G.arm;
@@ -1023,8 +1163,8 @@ document.addEventListener('click', e => {
     G.z = 1;
     G.cx = G.cy = null;
   } else if (a == 'zc') {
-    // Centre on the selected fleet (on the Fleets tab) or the selected planet.
-    const t = (G.tab == 'fleet' && G.fl.find(g => g.id == G.fsel)) || G.pl[G.sel];
+    // Centre on the selected fleet or world (whichever the selection card shows).
+    const t = (G.focus == 'fleet' && G.fl.find(g => g.id == G.fsel)) || G.pl[G.sel];
     if (t) {
       G.cx = t.x;
       G.cy = t.y;
@@ -1148,7 +1288,6 @@ document.addEventListener('change', e => {
   render();
 });
 
-$('#end').onclick = endTurn;
 addEventListener('resize', () => G && draw());
 
 // ---------- Intro screen ----------
