@@ -465,10 +465,10 @@ function placeLabels(x, labels, pr, groups, extra = []) {
 // traced where the depth crosses zero (marching squares, with interpolation, so they're smooth);
 // the fill is a small image of the depths, scaled up with smoothing, so its edge is soft.
 const TERR_CELL = 8;
-// A longer reach with a higher threshold keeps a lone world's territory the same size but makes
-// groups of worlds add up to more: two worlds together reach about 100 ly instead of 70.
+// A lone world's territory reaches exactly as far as a Basic planetary scanner detects
+// (SCN[1].r, 70 ly), so the two always line up. A long reach with a matching threshold makes
+// groups of worlds add up to more: two worlds together reach about 100 ly.
 const TERR_REACH = 150; // ly at which a world's influence fades to zero
-const TERR_LEVEL = 0.6; // influence needed to count as territory (a lone world: about 70 ly)
 let TERR = { key: null };
 
 // A world's influence at distance d: 1 at the world, easing smoothly to 0 at TERR_REACH.
@@ -476,6 +476,8 @@ const influence = d => {
   const t = 1 - (d * d) / (TERR_REACH * TERR_REACH);
   return t > 0 ? t * t : 0;
 };
+// Influence needed to count as territory: what a lone world gives at the Basic scanner's range.
+const TERR_LEVEL = influence(SCN[1].r);
 
 // Gentle, fixed noise (a few overlapping waves), so borders wobble a little.
 const terrNoise = (x, y) =>
