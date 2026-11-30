@@ -154,14 +154,16 @@ function draw() {
 
   x.font = '11px sans-serif';
 
-  // Routes of your moving fleets: faint dashed lines. Only the selected fleet's route is labelled.
-  const extraBoxes = []; // things world names should avoid (route label, battle markers)
+  // Routes of your moving fleets: faint dashed lines. The fleet the selection card is showing
+  // gets a brighter line and a distance/turns label by its destination (placed with the names).
+  const extraBoxes = []; // things world names should avoid (battle markers)
+  let routeLabel = null;
   if (L.routes) {
     G.fl
       .filter(f => f.o == 0 && moving(f))
       .forEach(f => {
         const t = target(f);
-        const sel = f.id == G.fsel;
+        const sel = f.id == G.fsel && G.focus == 'fleet';
         x.globalAlpha = sel ? 0.9 : 0.4;
         x.setLineDash([4, 4]);
         x.strokeStyle = mc('--p0');
@@ -175,15 +177,7 @@ function draw() {
         x.globalAlpha = 1;
         if (sel) {
           const d = Math.round(dist(f, t));
-          const label = d + ' ly · ' + turnsText(Math.ceil(d / fs(f).spd));
-          const lx = (X(f.x) + X(t.x)) / 2 + 6;
-          const ly = (Y(f.y) + Y(t.y)) / 2 - 6;
-          const w = x.measureText(label).width;
-          x.fillStyle = 'rgba(0,0,0,0.7)';
-          x.fillRect(lx - 3, ly - 11, w + 6, 15);
-          extraBoxes.push([lx - 3, ly - 11, lx + w + 3, ly + 4]);
-          x.fillStyle = mc('--tx');
-          x.fillText(label, lx, ly);
+          routeLabel = { px: X(t.x), py: Y(t.y), pri: -1, text: d + ' ly \u00b7 ' + turnsText(Math.ceil(d / fs(f).spd)), col: mc('--tx'), alpha: 1, bg: true };
         }
       });
   }
@@ -209,6 +203,7 @@ function draw() {
     })
     .filter(id => id != null);
   const labels = [];
+  if (routeLabel) labels.push(routeLabel);
 
   // Planets. Colonised worlds: filled in the owner's colour, with a faint ring. Surveyed
   // unclaimed worlds: green if habitable for you (brighter = better) or red if not; scanned
@@ -418,6 +413,11 @@ function placeLabels(x, labels, pr, groups, extra = []) {
       spot = spots[0];
     }
     boxes.push([spot[0] - 1, spot[1] - h, spot[0] + w + 1, spot[1] + 2]);
+    if (l.bg) {
+      x.globalAlpha = 0.75;
+      x.fillStyle = '#000';
+      x.fillRect(spot[0] - 3, spot[1] - h - 1, w + 6, h + 5);
+    }
     x.globalAlpha = l.alpha;
     x.fillStyle = l.col;
     x.fillText(l.text, spot[0], spot[1]);
@@ -428,63 +428,160 @@ function placeLabels(x, labels, pr, groups, extra = []) {
 
 // Territory: each point of the map within TERR_RANGE ly of a world belongs to the owner of the
 // nearest such world, as far as you know (your own worlds, plus rival worlds your scanners have
-// seen, as of when you saw them). Drawn on a coarse screen grid: a faint fill in the owner's
-// colour, and a border line wherever neighbouring cells belong to different owners.
-function drawTerritory(x, r, sc, css) {
-  // css(name) gives a colour from the map palette.
-  const worlds = G.pl
-    .map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 }))
-    .filter(w => w.o >= 0);
-  if (!worlds.length) return;
-  const cell = 4; // px
-  const cols = Math.ceil(r.width / cell);
-  const rows = Math.ceil(r.height / cell);
-  const own = new Int8Array(cols * rows).fill(-1);
-  const R2 = TERR_RANGE * TERR_RANGE;
-  for (let j = 0; j < rows; j++) {
-    const gy = ((j + 0.5) * cell - G.oy) / sc;
-    for (let i = 0; i < cols; i++) {
-      const gx = ((i + 0.5) * cell - G.ox) / sc;
-      let best = R2;
-      let o = -1;
-      for (const w of worlds) {
-        const dx = w.p.x - gx;
-        const dy = w.p.y - gy;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < best) {
-          best = d2;
-          o = w.o;
-        }
+// seen, as of when you saw them).
+//
+// It's worked out on a fixed grid in galaxy coordinates (TERR_CELL ly apart), so it doesn't
+// shift as you zoom or pan, and only recomputed when ownership changes. For each owner, every
+// grid point gets a "depth" inside that owner's territory: positive inside, zero on the border,
+// negative outside. Borders are traced where the depth crosses zero (marching squares, with
+// interpolation, so they're smooth); the fill is a small image of the depths, scaled up with
+// smoothing, so its edge is soft.
+const TERR_CELL = 8;
+let TERR = { key: null };
+
+function territory() {
+  const worlds = G.pl.map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 })).filter(w => w.o >= 0);
+  const key = GW + ':' + worlds.map(w => w.p.id + '.' + w.o).join(',');
+  if (TERR.key === key) return TERR;
+  const nx = Math.ceil(GW / TERR_CELL) + 1;
+  const ny = Math.ceil(GH / TERR_CELL) + 1;
+  const owners = [...new Set(worlds.map(w => w.o))];
+  const R = TERR_RANGE;
+  const out = { key, nx, ny, owners: {} };
+  for (const o of owners) {
+    const mine = worlds.filter(w => w.o == o).map(w => w.p);
+    const others = worlds.filter(w => w.o != o).map(w => w.p);
+    const depth = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      const gy = j * TERR_CELL;
+      for (let i = 0; i < nx; i++) {
+        const gx = i * TERR_CELL;
+        let dOwn = 1e9;
+        for (const p of mine) dOwn = Math.min(dOwn, Math.hypot(p.x - gx, p.y - gy));
+        let dOther = 1e9;
+        for (const p of others) dOther = Math.min(dOther, Math.hypot(p.x - gx, p.y - gy));
+        // Inside if within range of one of o's worlds and nearer to it than to anyone else's.
+        depth[j * nx + i] = Math.min(R - dOwn, (dOther - dOwn) / 2);
       }
-      own[j * cols + i] = o;
+    }
+    out.owners[o] = { depth, lines: joinSegments(contour(depth, nx, ny)), img: null };
+  }
+  TERR = out;
+  return out;
+}
+
+// Marching squares: line segments (in galaxy ly) where the depth field crosses zero.
+function contour(v, nx, ny) {
+  const segs = [];
+  const C = TERR_CELL;
+  const at = (i, j) => v[j * nx + i];
+  const lerp = (a, b) => a / (a - b); // where between two corners the value hits zero
+  for (let j = 0; j < ny - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
+      const idx = (a > 0 ? 8 : 0) | (b > 0 ? 4 : 0) | (c > 0 ? 2 : 0) | (d > 0 ? 1 : 0);
+      if (idx == 0 || idx == 15) continue;
+      const x0 = i * C, y0 = j * C;
+      const top = [x0 + lerp(a, b) * C, y0];
+      const right = [x0 + C, y0 + lerp(b, c) * C];
+      const bottom = [x0 + lerp(d, c) * C, y0 + C];
+      const left = [x0, y0 + lerp(a, d) * C];
+      const add = (p, q) => segs.push([p[0], p[1], q[0], q[1]]);
+      switch (idx) {
+        case 1: case 14: add(left, bottom); break;
+        case 2: case 13: add(bottom, right); break;
+        case 3: case 12: add(left, right); break;
+        case 4: case 11: add(top, right); break;
+        case 6: case 9: add(top, bottom); break;
+        case 7: case 8: add(left, top); break;
+        case 5: add(left, top); add(bottom, right); break;
+        case 10: add(top, right); add(left, bottom); break;
+      }
     }
   }
-  const cols3 = [0, 1, 2].map(o => css(COL[o]));
-  // Fill: your territory a little stronger than rivals'.
-  for (let k = 0; k < own.length; k++) {
-    if (own[k] < 0) continue;
-    x.globalAlpha = own[k] == 0 ? 0.13 : 0.09;
-    x.fillStyle = cols3[own[k]];
-    x.fillRect((k % cols) * cell, Math.floor(k / cols) * cell, cell, cell);
-  }
-  // Borders: a segment on each edge between cells of different owners, in the inner owner's colour.
-  x.globalAlpha = 0.6;
-  x.lineWidth = 1.5;
-  for (let o = 0; o < 3; o++) {
-    x.strokeStyle = cols3[o];
-    x.beginPath();
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i < cols; i++) {
-        if (own[j * cols + i] != o) continue;
-        const px = i * cell;
-        const py = j * cell;
-        if (i == cols - 1 || own[j * cols + i + 1] != o) { x.moveTo(px + cell, py); x.lineTo(px + cell, py + cell); }
-        if (i == 0 || own[j * cols + i - 1] != o) { x.moveTo(px, py); x.lineTo(px, py + cell); }
-        if (j == rows - 1 || own[(j + 1) * cols + i] != o) { x.moveTo(px, py + cell); x.lineTo(px + cell, py + cell); }
-        if (j == 0 || own[(j - 1) * cols + i] != o) { x.moveTo(px, py); x.lineTo(px + cell, py); }
+  return segs;
+}
+
+// Chain contour segments that share end points into polylines (so dotted borders flow evenly).
+function joinSegments(segs) {
+  const k = (x, y) => Math.round(x * 100) + ',' + Math.round(y * 100);
+  const ends = new Map();
+  segs.forEach((s, i) => {
+    for (const key of [k(s[0], s[1]), k(s[2], s[3])]) {
+      if (!ends.has(key)) ends.set(key, []);
+      ends.get(key).push(i);
+    }
+  });
+  const used = new Uint8Array(segs.length);
+  const lines = [];
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const line = [[segs[i][0], segs[i][1]], [segs[i][2], segs[i][3]]];
+    // Grow the line from its tail, then from its head.
+    for (const atEnd of [true, false]) {
+      for (;;) {
+        const tip = atEnd ? line[line.length - 1] : line[0];
+        const next = (ends.get(k(tip[0], tip[1])) || []).find(j => !used[j]);
+        if (next == null) break;
+        used[next] = 1;
+        const s = segs[next];
+        const far = k(s[0], s[1]) == k(tip[0], tip[1]) ? [s[2], s[3]] : [s[0], s[1]];
+        if (atEnd) line.push(far);
+        else line.unshift(far);
       }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+// Draw territory: a soft, faint fill in the owner's colour and a dotted border.
+function drawTerritory(x, r, sc, css) {
+  const T = territory();
+  const X = v => G.ox + v * sc;
+  const Y = v => G.oy + v * sc;
+  for (const o in T.owners) {
+    const t = T.owners[o];
+    const col = css(COL[o]);
+    if (!t.img) {
+      // One pixel per grid point; alpha rises over the first few ly inside the border.
+      const cv = document.createElement('canvas');
+      cv.width = T.nx;
+      cv.height = T.ny;
+      const g = cv.getContext('2d');
+      const im = g.createImageData(T.nx, T.ny);
+      const [cr, cg, cb] = [1, 3, 5].map(k => parseInt(col.slice(k, k + 2), 16));
+      for (let k = 0; k < t.depth.length; k++) {
+        const a = Math.max(0, Math.min(1, t.depth[k] / 10));
+        im.data[k * 4] = cr;
+        im.data[k * 4 + 1] = cg;
+        im.data[k * 4 + 2] = cb;
+        im.data[k * 4 + 3] = Math.round(a * 255);
+      }
+      g.putImageData(im, 0, 0);
+      t.img = cv;
+    }
+    x.globalAlpha = o == 0 ? 0.11 : 0.08;
+    x.imageSmoothingEnabled = true;
+    // Grid point (i, j) is at galaxy (i, j) x TERR_CELL, the centre of image pixel (i, j).
+    x.drawImage(t.img, X(-TERR_CELL / 2), Y(-TERR_CELL / 2), T.nx * TERR_CELL * sc, T.ny * TERR_CELL * sc);
+    x.globalAlpha = 0.45;
+    x.strokeStyle = col;
+    x.lineWidth = 1.2;
+    x.setLineDash([2, 4]);
+    // Each border line is drawn through the midpoints of its steps with curves, to smooth it.
+    x.beginPath();
+    for (const line of t.lines) {
+      const P = line.map(([a, b]) => [X(a), Y(b)]);
+      x.moveTo(P[0][0], P[0][1]);
+      for (let i = 1; i < P.length - 1; i++) {
+        x.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
+      }
+      x.lineTo(P[P.length - 1][0], P[P.length - 1][1]);
     }
     x.stroke();
+    x.setLineDash([]);
   }
   x.globalAlpha = 1;
 }
