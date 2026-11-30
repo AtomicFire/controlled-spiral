@@ -117,11 +117,11 @@ function partLabel(k) {
 // fr = the share of the range that gives full detail (the rest shows presence only).
 const SCN = [
   0,
-  { n: 'Basic', r: 70, c: [0, 0, 0, 0], fr: 0.5 },
-  { n: 'Long-range', r: 110, c: [26, 0, 0, 2], req: 1, fr: 0.55 },
-  { n: 'Deep-space', r: 170, c: [50, 0, 1, 4], req: 3, fr: 0.6 },
-  { n: 'Penetrating', r: 230, c: [85, 0, 2, 8], req: 5, fr: 0.65 },
-  { n: 'Hyper-wave', r: 300, c: [120, 0, 3, 10], req: 7, fr: 0.7 },
+  { n: 'Basic', r: 70, c: [0, 0, 0, 0], fr: 0.25 },
+  { n: 'Long-range', r: 110, c: [26, 0, 0, 2], req: 1, fr: 0.28 },
+  { n: 'Deep-space', r: 170, c: [50, 0, 1, 4], req: 3, fr: 0.3 },
+  { n: 'Penetrating', r: 230, c: [85, 0, 2, 8], req: 5, fr: 0.33 },
+  { n: 'Hyper-wave', r: 300, c: [120, 0, 3, 10], req: 7, fr: 0.35 },
 ];
 // Planetary scanners from this level survey worlds (exact habitability and minerals) within
 // their full-detail zone; otherwise only a fleet in orbit can.
@@ -134,9 +134,9 @@ const SCAN_PER_TECH = 15;
 const SCAN_STACK = 0.35;
 const SCAN_NONE = 40;
 // Fleet scanners: full detail within this share of their range (+ per Scanners level, capped).
-const FLEET_DETAIL = 0.5;
-const FLEET_DETAIL_PER_TECH = 0.04;
-const FLEET_DETAIL_MAX = 0.8;
+const FLEET_DETAIL = 0.25;
+const FLEET_DETAIL_PER_TECH = 0.02;
+const FLEET_DETAIL_MAX = 0.4;
 
 // 8x8 pixel silhouettes for each hull, used by icon() in ui.js.
 const SHAPES = [
