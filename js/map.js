@@ -294,7 +294,7 @@ function draw() {
     x.arc(px, py, R, 0, 7);
     x.fill();
   };
-  if (L.scan && sp && sp.o == 0 && G.focus != 'fleet') scanZone(sp.x, sp.y, psr(sp), scanShare(sp));
+  if (L.scan && sp && sp.o == 0 && G.focus != 'fleet' && G.focus != 'none') scanZone(sp.x, sp.y, psr(sp), scanShare(sp));
   if (L.scan && sf && sf.o == 0 && G.focus == 'fleet') scanZone(sf.x, sf.y, fleetScan(sf), detailShare(G.P[0]));
 
   // The selected fleet's auto-intercept zone: around the fleet itself, or around the post it
