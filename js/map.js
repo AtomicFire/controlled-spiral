@@ -118,18 +118,20 @@ function draw() {
   x.translate(X(GW / 2), Y(GH / 2));
   x.scale(1, tilt);
   const core = x.createRadialGradient(0, 0, 0, 0, 0, rMax * 1.05);
-  core.addColorStop(0, 'rgba(255,232,190,0.20)');
-  core.addColorStop(0.12, 'rgba(255,214,170,0.09)');
-  core.addColorStop(0.4, 'rgba(130,140,255,0.04)');
+  core.addColorStop(0, 'rgba(255,236,200,0.55)');
+  core.addColorStop(0.1, 'rgba(255,214,170,0.30)');
+  core.addColorStop(0.3, 'rgba(170,150,255,0.14)');
+  core.addColorStop(0.65, 'rgba(110,120,240,0.07)');
   core.addColorStop(1, 'rgba(80,90,200,0)');
   x.fillStyle = core;
   x.fillRect(-rMax * 1.05, -rMax * 1.05, rMax * 2.1, rMax * 2.1);
   x.restore();
   x.globalCompositeOperation = 'lighter';
-  const haze = 48 * sc;
+  const haze = Math.max(18, 58 * sc); // at least 18px, so the arms show when zoomed out
   for (const p of G.pl) {
     const g = x.createRadialGradient(X(p.x), Y(p.y), 0, X(p.x), Y(p.y), haze);
-    g.addColorStop(0, 'rgba(120,135,255,0.06)');
+    g.addColorStop(0, 'rgba(130,145,255,0.15)');
+    g.addColorStop(0.5, 'rgba(120,135,255,0.06)');
     g.addColorStop(1, 'rgba(120,135,255,0)');
     x.fillStyle = g;
     x.fillRect(X(p.x) - haze, Y(p.y) - haze, haze * 2, haze * 2);
@@ -153,6 +155,7 @@ function draw() {
   x.font = '11px sans-serif';
 
   // Routes of your moving fleets: faint dashed lines. Only the selected fleet's route is labelled.
+  const extraBoxes = []; // things world names should avoid (route label, battle markers)
   if (L.routes) {
     G.fl
       .filter(f => f.o == 0 && moving(f))
@@ -178,6 +181,7 @@ function draw() {
           const w = x.measureText(label).width;
           x.fillStyle = 'rgba(0,0,0,0.7)';
           x.fillRect(lx - 3, ly - 11, w + 6, 15);
+          extraBoxes.push([lx - 3, ly - 11, lx + w + 3, ly + 4]);
           x.fillStyle = mc('--tx');
           x.fillText(label, lx, ly);
         }
@@ -195,6 +199,16 @@ function draw() {
   // Your homeworld (if you still hold it) and your most populous world get highlighted names.
   const homeId = G.pl[G.home] && G.pl[G.home].o == 0 ? G.home : null;
   const bigId = biggestWorld();
+  // Zoomed out, only key worlds are named: your capital (homeworld, else largest world) and each
+  // rival's largest world as far as you know (from scans and intelligence).
+  const capital = homeId != null ? homeId : bigId;
+  const rivalTop = [1, 2]
+    .map(o => {
+      const known = G.pl.filter(p => p.k && p.k.o == o);
+      return known.length ? known.reduce((b, p) => (knownPop(p) > knownPop(b) ? p : b)).id : null;
+    })
+    .filter(id => id != null);
+  const labels = [];
 
   // Planets. Colonised worlds: filled in the owner's colour, with a faint ring. Surveyed
   // unclaimed worlds: green if habitable for you (brighter = better) or red if not; scanned
@@ -204,6 +218,8 @@ function draw() {
     const h = hab(0, p);
     const px = X(p.x);
     const py = Y(p.y);
+    p._sx = px;
+    p._sy = py;
     const owner = p.o == 0 ? 0 : k && k.o >= 0 ? k.o : -1;
 
     x.beginPath();
@@ -235,16 +251,18 @@ function draw() {
 
     if (p.id == G.sel && G.focus != 'fleet' && G.focus != 'none') reticle(px, py, pr + 6);
 
-    // Names: your worlds, known rival worlds and the selection always; others once zoomed in.
-    // Coloured by owner; your homeworld gold, your most populous world bold.
-    if (L.labels && (p.id == G.sel || owner >= 0 || z >= 2.5)) {
-      const isHome = p.id == homeId;
-      x.fillStyle = mc(isHome ? '--rs' : owner >= 0 ? COL[owner] : '--mu');
-      x.globalAlpha = owner >= 0 || p.id == G.sel ? 1 : 0.75;
-      x.font = (isHome || p.id == bigId ? 'bold ' : '') + '11px sans-serif';
-      x.fillText(p.n, px + pr + 5, py + 4);
-      x.font = '11px sans-serif';
-      x.globalAlpha = 1;
+    // Names are placed after the fleets are drawn (see placeLabels), so they can avoid them.
+    if (L.labels) {
+      const pri = p.id == G.sel ? 0 : p.id == capital ? 1 : rivalTop.includes(p.id) ? 2 : owner == 0 ? 3 : owner > 0 ? 4 : 5;
+      const show = pri <= 2 || (z >= LABEL_ZOOM_OWNED && pri <= 4) || z >= LABEL_ZOOM_ALL;
+      if (show) {
+        labels.push({
+          px, py, pri, text: p.n,
+          col: mc(p.id == homeId ? '--rs' : owner >= 0 ? COL[owner] : '--mu'),
+          bold: p.id == homeId || p.id == bigId,
+          alpha: owner >= 0 || p.id == G.sel ? 1 : 0.75,
+        });
+      }
     }
 
     // While picking a destination, label every world with distance/turns. For a fleet carrying
@@ -313,6 +331,14 @@ function draw() {
     if (G.focus == 'fleet' && list.some(g => g.id == G.fsel)) reticle(gx, gy, 9);
   });
 
+  G.bat
+    .filter(b => b.t == G.turn)
+    .forEach(b => {
+      const by = Y(b.y) + (b.planet != null ? pr + 14 : 0);
+      extraBoxes.push([X(b.x) - 11, by - 11, X(b.x) + 11, by + 11]);
+    });
+  placeLabels(x, labels, pr, groups, extraBoxes);
+
   // Last turn's battles you fought or saw: a red cross in a ring (tap it for the battle summary).
   G.bat.forEach(b => (b._x = null));
   G.bat
@@ -332,17 +358,72 @@ function draw() {
       ring(b._x, b._y, 10, mc('--bad'), 0.9);
     });
 
-  // Scale bar, in the bottom-right corner of the map area (clear of the bottom-left panels).
-  const bx = v.x + v.w / 2 - 100 * sc - 8;
+  // Scale bar, in the bottom-right corner of the map area. Its length is picked so the bar stays
+  // between about 40 and 110 pixels whatever the zoom.
+  const ly = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].filter(n => n * sc <= 110).pop() || 5;
+  const bx = v.x + v.w / 2 - ly * sc - 8;
   const by = v.y + v.h / 2 - 6;
   x.strokeStyle = mc('--mu');
   x.fillStyle = mc('--mu');
   x.lineWidth = 2;
   x.beginPath();
   x.moveTo(bx, by);
-  x.lineTo(bx + 100 * sc, by);
+  x.lineTo(bx + ly * sc, by);
   x.stroke();
-  x.fillText('100 ly', bx + 2, by - 5);
+  x.fillText(ly + ' ly', bx + 2, by - 5);
+}
+
+// The population you know a world to have: from your latest scan, or from intelligence.
+function knownPop(p) {
+  const fact = G.pi[p.id] && G.pi[p.id].pop;
+  const fromIntel = fact ? parseInt(fact.v.replace(/\D+/g, ''), 10) || 0 : 0;
+  return Math.max((p.k && p.k.pop) || 0, fromIntel);
+}
+
+// World names zoom thresholds: below LABEL_ZOOM_OWNED only key worlds (and the selection) are
+// named; from there all your and known rival worlds; from LABEL_ZOOM_ALL every world.
+const LABEL_ZOOM_OWNED = 1.8;
+const LABEL_ZOOM_ALL = 3;
+
+// Place world names so they don't overlap each other, the worlds or the fleet markers. Each
+// name tries a few spots around its world (below-right first, opposite the fleet markers that
+// sit above); the most important names are placed first and always shown, others are dropped
+// if there's no room.
+function placeLabels(x, labels, pr, groups, extra = []) {
+  const boxes = [...extra]; // occupied rectangles [x1, y1, x2, y2]
+  const hits = b => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  G.pl.forEach(p => {
+    if (p._sx != null) boxes.push([p._sx - pr - 1, p._sy - pr - 1, p._sx + pr + 1, p._sy + pr + 1]);
+  });
+  groups.forEach(list => {
+    const f = list[0];
+    if (f._x != null) boxes.push([f._x - 7, f._y - 7, f._x + (list.length > 1 ? 14 : 7), f._y + 6]);
+  });
+  labels.sort((a, b) => a.pri - b.pri);
+  for (const l of labels) {
+    x.font = (l.bold ? 'bold ' : '') + '11px sans-serif';
+    const w = x.measureText(l.text).width;
+    const h = 11;
+    const spots = [
+      [l.px + pr + 3, l.py + pr + h - 1], // below right
+      [l.px + pr + 5, l.py + 4], // right
+      [l.px - pr - 3 - w, l.py + pr + h - 1], // below left
+      [l.px - w / 2, l.py + pr + h + 2], // below
+      [l.px - pr - 5 - w, l.py + 4], // left
+      [l.px + pr + 3, l.py - pr - 3], // above right
+    ];
+    let spot = spots.find(([sx, sy]) => !hits([sx - 1, sy - h, sx + w + 1, sy + 2]));
+    if (!spot) {
+      if (l.pri > 2) continue;
+      spot = spots[0];
+    }
+    boxes.push([spot[0] - 1, spot[1] - h, spot[0] + w + 1, spot[1] + 2]);
+    x.globalAlpha = l.alpha;
+    x.fillStyle = l.col;
+    x.fillText(l.text, spot[0], spot[1]);
+  }
+  x.globalAlpha = 1;
+  x.font = '11px sans-serif';
 }
 
 // Territory: each point of the map within TERR_RANGE ly of a world belongs to the owner of the
