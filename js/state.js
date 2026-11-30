@@ -41,6 +41,9 @@ const cf = (a, off = 0, fn = Math.ceil) =>
 // ---------- Planet economy ----------
 
 // Planetary scanner range: +5% per Scanners level, times the owner's race bonus.
+// The share of world p's scanner range that identifies (see SCN and SCAN_ID_PER_TECH).
+const scanShare = p => Math.min(SCAN_ID_MAX, SCN[p.sc || 1].fr * (1 + SCAN_ID_PER_TECH * G.P[p.o].t.s));
+
 const psr = p => {
   const P = G.P[p.o];
   return SCN[p.sc || 1].r * (1 + 0.05 * P.t.s) * P.r.scanR;
@@ -555,7 +558,7 @@ function newGame(ri, speed) {
 function scanners(o) {
   const out = [];
   G.pl.forEach(p => {
-    if (p.o == o) out.push({ x: p.x, y: p.y, r: psr(p), fr: SCN[p.sc || 1].fr, intel: INTEL_PLANET, who: p.n, how: SCN[p.sc || 1].n + ' planetary scanner' });
+    if (p.o == o) out.push({ x: p.x, y: p.y, r: psr(p), fr: scanShare(p), intel: INTEL_PLANET, who: p.n, how: SCN[p.sc || 1].n + ' planetary scanner' });
   });
   const fr = detailShare(G.P[o]);
   G.fl.forEach(f => {
@@ -652,7 +655,7 @@ function surveyText(p) {
 function habDet(p, o = 0, src) {
   if (p.o == o) return 2;
   if (G.fl.some(f => f.o == o && f.at == p.id && !moving(f))) return 2;
-  if (G.pl.some(q => q.o == o && (q.sc || 1) >= SURVEY_SCANNER && dist(q, p) <= psr(q) * SCN[q.sc].fr)) return 2;
+  if (G.pl.some(q => q.o == o && (q.sc || 1) >= SURVEY_SCANNER && dist(q, p) <= psr(q) * scanShare(q))) return 2;
   return detAt(o, p.x, p.y, src) ? 1 : 0;
 }
 const surveyed = p => p.o == 0 || (p.k && p.k.h >= 2);

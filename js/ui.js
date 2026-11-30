@@ -199,7 +199,7 @@ function planetInfo(p) {
         ['Defenses', `${p.def || 0} / ${m} (${defTier(G.P[0]).n})`],
         ['Their attack / armor', `${R0((p.def || 0) * D.atk)} / ${R0((p.def || 0) * D.hp)}`],
         ['Scanner', `${SCN[p.sc || 1].n}, ${R0(psr(p))} ly`],
-        ['Full detail within', R0(psr(p) * SCN[p.sc || 1].fr) + ' ly'],
+        ['Identifies within', R0(psr(p) * scanShare(p)) + ' ly'],
       ]],
     ]);
     if (p.plan && p.plan.on) s += '<p class=mu>A production plan keeps this queue topped up.</p>';

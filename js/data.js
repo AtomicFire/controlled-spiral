@@ -113,19 +113,25 @@ function partLabel(k) {
   return `${x.n} (${bits.join(', ')})`;
 }
 
-// Planetary scanners by level (index 0 unused). r = range in ly, req = Scanners tech needed,
-// fr = the share of the range that gives full detail (the rest shows presence only).
+// Planetary scanners by level (index 0 unused). r = detection range in ly, req = Scanners tech
+// needed, fr = the share of that range that identifies (full detail; beyond it, presence only).
+// The share rises with each better scanner, so identify range grows faster than detection:
+// base identify ranges are 14, 33, 68, 115 and 180 ly. Scanners research widens the share too
+// (SCAN_ID_PER_TECH), on top of the +5% per level both ranges get.
 const SCN = [
   0,
-  { n: 'Basic', r: 70, c: [0, 0, 0, 0], fr: 0.25 },
-  { n: 'Long-range', r: 110, c: [26, 0, 0, 2], req: 1, fr: 0.28 },
-  { n: 'Deep-space', r: 170, c: [50, 0, 1, 4], req: 3, fr: 0.3 },
-  { n: 'Penetrating', r: 230, c: [85, 0, 2, 8], req: 5, fr: 0.33 },
-  { n: 'Hyper-wave', r: 300, c: [120, 0, 3, 10], req: 7, fr: 0.35 },
+  { n: 'Basic', r: 70, c: [0, 0, 0, 0], fr: 0.2 },
+  { n: 'Long-range', r: 110, c: [26, 0, 0, 2], req: 1, fr: 0.3 },
+  { n: 'Deep-space', r: 170, c: [50, 0, 1, 4], req: 3, fr: 0.4 },
+  { n: 'Penetrating', r: 230, c: [85, 0, 2, 8], req: 5, fr: 0.5 },
+  { n: 'Hyper-wave', r: 300, c: [120, 0, 3, 10], req: 7, fr: 0.6 },
 ];
 // Planetary scanners from this level survey worlds (exact habitability and minerals) within
 // their full-detail zone; otherwise only a fleet in orbit can.
 const SURVEY_SCANNER = 4;
+// Each Scanners level widens a planetary scanner's identify share by this much (relative), up to SCAN_ID_MAX.
+const SCAN_ID_PER_TECH = 0.03;
+const SCAN_ID_MAX = 0.8;
 // Ship scanners: range (SCAN_BASE + SCAN_PER_TECH x Scanners level) x strength ^ SCAN_STACK,
 // where strength is the total of the ship's scanner modules (an Advanced scanner counts 2).
 // So 2 scanners see 27% further than 1, and 6 only 87% further. Ships with none see SCAN_NONE.
