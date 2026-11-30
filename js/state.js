@@ -24,8 +24,9 @@ const log = m => {
 
 // Record a turn-report event: k = kind (see EVK in ui.js), t = text (may contain HTML),
 // pid = related planet id, fid = related fleet id, bid = battle id (each gets a button).
-const evt = (k, t, pid, fid, bid) => {
-  G.ev.push({ k, t, pid, fid, bid });
+// go = 'prod' makes the world button open that world's production queue instead.
+const evt = (k, t, pid, fid, bid, go) => {
+  G.ev.push({ k, t, pid, fid, bid, go });
   log(t);
 };
 

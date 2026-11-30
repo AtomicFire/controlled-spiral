@@ -109,6 +109,25 @@ function shipStats(t, P, f) {
   ];
 }
 
+// ---------- World links ----------
+// World names shown as links: clicking one selects that world and centres the map on it.
+const wlink = p => `<a href="#" class=wl data-a=wsel data-v=${p.id} title="Show ${p.n}">${p.n}</a>`;
+
+// where(f) with the world names as links, e.g. "At <Vela>, bound for <Tiga>".
+function whereLinks(f) {
+  const here = f.at != null ? 'At ' + wlink(G.pl[f.at]) : 'In deep space near ' + wlink(nearestPlanet(f));
+  if (f.o || !moving(f)) return here;
+  const to = f.tgt != null ? targetName(f) : f.dest != null ? wlink(G.pl[f.dest]) : 'deep space near ' + wlink(nearestPlanet(f.wp));
+  return (f.at != null ? here + ', bound for ' : 'En route to ') + to;
+}
+
+// A fleet's name with the world it's named after as a link ("<Vela> Fleet 3").
+function fleetNameLinks(f) {
+  const name = fname(f);
+  const w = G.pl.filter(p => name.startsWith(p.n + ' ')).sort((a, b) => b.n.length - a.n.length)[0];
+  return w ? wlink(w) + esc(name.slice(w.n.length)) : name;
+}
+
 // " (Homeworld, Largest world)" label for your special worlds, coloured as on the map.
 function worldTag(p) {
   if (p.o != 0) return '';
@@ -360,8 +379,8 @@ function fleetDetail(f) {
   const full = own || detFleet(f) == 2;
 
   let s = own
-    ? `<p><input type=text id=fn value="${fname(f)}" maxlength=24 aria-label="Fleet name"> ${where(f)}`
-    : `<h3>${NAMEP[f.o]} fleet</h3><p>${where(f)}`;
+    ? `<p><input type=text id=fn value="${fname(f)}" maxlength=24 aria-label="Fleet name"> ${whereLinks(f)}`
+    : `<h3>${NAMEP[f.o]} fleet</h3><p>${whereLinks(f)}`;
   if (own && moving(f)) {
     const d = R0(dist(f, target(f)));
     s += `: ${d} ly, ${Math.ceil(d / t.spd)} turns`;
@@ -712,7 +731,7 @@ const evList = ev =>
       e =>
         `<div class="ev${e.k == 'alert' ? ' alert' : ''}" style="border-left:3px solid var(${EVK[e.k][1]});padding-left:8px;margin:6px 0">${e.k == 'alert' ? '⚠ ' : ''}${e.t}` +
         `${e.bid != null && G.bat.some(b => b.id == e.bid) ? ` <button data-a=bat data-v=${e.bid}>Battle summary</button>` : ''}` +
-        `${e.pid != null ? ` <button data-a=goto data-v=${e.pid}>View world</button>` : ''}` +
+        `${e.pid != null ? (e.go == 'prod' ? ` <button data-a=open data-v=planet:prod data-i=${e.pid}>Open queue</button>` : ` <button data-a=goto data-v=${e.pid}>View world</button>`) : ''}` +
         `${e.fid != null && G.fl.some(f => f.id == e.fid) ? ` <button data-a=fs data-v=${e.fid}>View fleet</button>` : ''}</div>`
     )
     .join('');
@@ -747,7 +766,7 @@ function battleSummary(b) {
   const res = outcome(b, 0);
   const col = { Victory: '--ok', Defeat: '--bad' }[res] || '--p1';
   let s =
-    `<div><h1>${b.bombardment ? 'Bombardment of ' : 'Battle at '}${b.label}</h1>` +
+    `<div><h1>${b.bombardment ? 'Bombardment of ' : 'Battle at '}${b.planet != null ? wlink(G.pl[b.planet]) : 'deep space near ' + wlink(G.pl[b.pid])}</h1>` +
     `<p class=mu>Turn ${b.t}${res ? ` · <b style="color:var(${col})">${res}</b>` : ' · seen by your scanners'}</p>`;
 
   b.sides.forEach(x => {
@@ -794,7 +813,7 @@ function battleSummary(b) {
         p ? `<button data-a=wd data-v=${f.id} data-i=${p.id} class="${f.wd == p.id ? 'on' : ''}">Withdraw to ${p.n} (${kind}, ${eta(p)})</button>` : '';
       const atWorld = world && f.at == world.id && world.o > 0;
       s +=
-        `<div class=row><span><b>${fname(f)}</b>: ${desc(f)}<br><span class=mu>${where(f)}</span></span><span>` +
+        `<div class=row><span><b>${fleetNameLinks(f)}</b>: ${desc(f)}<br><span class=mu>${whereLinks(f)}</span></span><span>` +
         `<button data-a=bcont data-v=${f.id} class="${f.wd == null ? 'on' : ''}">Continue</button>` +
         wd(friendly, 'yours') +
         wd(neutral, 'unclaimed') +
@@ -957,8 +976,8 @@ function fleetCard(f) {
   const t = fs(f);
   const full = own || detFleet(f) == 2;
   let s =
-    `<div class=card-head><span style="color:var(${COL[f.o]})">▲</span><b>${own ? fname(f) : NAMEP[f.o] + ' fleet'}</b>${closeBtn}</div>` +
-    `<p class=mu>${where(f)}${own && moving(f) ? ` · ${Math.ceil(dist(f, target(f)) / t.spd)} turns` : ''}</p>` +
+    `<div class=card-head><span style="color:var(${COL[f.o]})">▲</span><b>${own ? fleetNameLinks(f) : NAMEP[f.o] + ' fleet'}</b>${closeBtn}</div>` +
+    `<p class=mu>${whereLinks(f)}${own && moving(f) ? ` · ${Math.ceil(dist(f, target(f)) / t.spd)} turns` : ''}</p>` +
     `<p>${full ? desc(f) : shipCountText(f)}</p>` +
     (own ? battleLinks(G.bat.filter(b => b.t == G.turn && b.sides.some(x => x.o == 0 && x.fids.includes(f.id)))) : '');
   if (full) {
@@ -1085,6 +1104,7 @@ function updateDesign(P, i, name, h, s) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
+  if (b.tagName == 'A') e.preventDefault();
   const a = b.dataset.a;
   const v = b.dataset.v;
   // Save-list buttons also work on the start screen, before any game exists.
@@ -1134,13 +1154,26 @@ document.addEventListener('click', e => {
     G.arm = false;
   } else if (a == 'dcol') G.dOpen = !detailOpen();
   else if (a == 'open') {
-    // Open a screen and sub-tab, e.g. "planet:prod".
+    // Open a screen and sub-tab, e.g. "planet:prod" (data-i, if given, selects that world first).
+    if (b.dataset.i != null) {
+      G.sel = +b.dataset.i;
+      G.focus = 'planet';
+    }
     const [tab, sub] = v.split(':');
     G.tab = tab;
     if (sub) G.sub[tab] = sub;
     G.dOpen = true;
     G.scrollTop = true;
   } else if (a == 'selx') G.focus = 'none';
+  else if (a == 'wsel') {
+    // World link: select it, centre the map on it, and close the battle summary if it's open.
+    const w = G.pl[+v];
+    G.sel = w.id;
+    G.focus = 'planet';
+    G.bview = null;
+    G.cx = w.x;
+    G.cy = w.y;
+  }
   else if (a == 'sub') {
     G.sub[b.dataset.k] = v;
     G.scrollTop = true;

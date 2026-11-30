@@ -652,3 +652,14 @@ button.flash {
 button.flash-deny {
   animation: flash-deny 0.6s ease-out;
 }
+
+/* World names as links */
+a.wl {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+a.wl:hover {
+  color: var(--p0);
+}

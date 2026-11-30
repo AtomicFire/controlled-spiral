@@ -135,7 +135,7 @@ function endTurn() {
           }
           if (!done) break;
           if (colonists && p.pop - colonists < MIN_POP_LEFT) {
-            if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting for ${colonists}k colonists (the world needs ${colonists + MIN_POP_LEFT}k).`, p.id);
+            if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting for ${colonists}k colonists (the world needs ${colonists + MIN_POP_LEFT}k).`, p.id, null, null, 'prod');
             break;
           }
           const cp = it.t == 'ship' ? HULLS[P.ds[it.d].h].cp : 0;
@@ -169,7 +169,7 @@ function endTurn() {
           if (!p.q.length) idle.push(p);
           else if (!planWants(p) && qsim(p).every(z => z.t == 1 && !z.pop)) {
             const items = p.q.map(i => i.l).join(', ');
-            evt('warn', `Production queue at ${p.n} runs dry next turn: ${items} will be finished and nothing else is queued.`, p.id);
+            evt('warn', `Production queue at ${p.n} runs dry next turn: ${items} will be finished and nothing else is queued.`, p.id, null, null, 'prod');
           }
         }
       });
@@ -197,7 +197,7 @@ function endTurn() {
       }
     }
   });
-  idle.forEach(p => evt('warn', 'Production queue empty at ' + p.n + '.', p.id));
+  idle.forEach(p => evt('warn', 'Production queue empty at ' + p.n + '.', p.id, null, null, 'prod'));
 
   // Move fleets toward their destinations; interceptors move last so they chase where their
   // target ended up. A planet destination puts the fleet "at" that planet; a point in space
