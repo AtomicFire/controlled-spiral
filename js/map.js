@@ -158,7 +158,8 @@ function draw() {
     x.fill();
     ring(px, py, R, 'rgb(190,210,255)', 0.45, null, 1);
     ring(px, py, R * share, 'rgb(190,210,255)', 0.22, null, 1);
-    const label = `Detect ${Math.round(range)} ly \u00b7 Identify ${Math.round(range * share)} ly`;
+    // "Ideal": against an uncloaked, unjammed fleet (stealth and jamming shrink these).
+    const label = `Detect ${Math.round(range)} ly \u00b7 Identify ${Math.round(range * share)} ly (ideal)`;
     x.font = '10px sans-serif';
     const w = x.measureText(label).width;
     x.fillStyle = 'rgba(0,0,0,0.65)';
