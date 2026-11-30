@@ -1,0 +1,264 @@
+// Start screens: the title (with a slowly turning galaxy), game setup, saved games and
+// instructions. They're shown in the #ov overlay; INTRO.screen says which one.
+
+const INTRO = { screen: 'title', race: 0 };
+
+// Pace multipliers picked on the setup screen (kept between games).
+const PACE_PICK = { ...SPEED_DEFAULT };
+
+// e.g. "72 stars, 1600 x 1060 ly. Hold 36 to win."
+const galaxySizeText = () => `<b>${NPL} stars</b>, ${GW} x ${GH} ly. Hold ${WIN} to win.`;
+
+// Show a start screen ('title', 'setup', 'saves' or 'help'); with no argument, the current one.
+function intro(screen) {
+  if (screen) INTRO.screen = screen;
+  if (G) G.menu = false;
+  $('#rp').style.display = 'none';
+  $('#ov').style.display = 'block';
+  const back = '<p><button data-a=intro data-v=title>← Back</button></p>';
+  const screens = { title: introTitle, setup: introSetup, saves: introSaves, help: introHelp };
+  $('#ov').innerHTML = '<div>' + (screens[INTRO.screen] || introTitle)(back) + '</div>';
+  $('#ov').scrollTop = 0;
+  if (INTRO.screen == 'title') startPreview();
+}
+
+// Clicks on the start screens. Returns true if it handled the click.
+function introAction(a, v) {
+  if (a == 'intro') intro(v);
+  else if (a == 'pickrace') {
+    INTRO.race = +v;
+    intro();
+  } else if (a == 'startgame') newGame(INTRO.race, PACE_PICK);
+  else if (a == 'continue') {
+    const latest = saveIndex()[0];
+    if (latest) loadGame(latest.name);
+  } else return false;
+  return true;
+}
+
+// ---------- Title ----------
+
+function introTitle() {
+  const latest = saveIndex()[0];
+  return (
+    '<h1 class=title>Stellar Conflict Test</h1>' +
+    '<div class=galframe><canvas id=galprev></canvas></div>' +
+    '<div class=title-acts>' +
+    (latest ? `<button data-a=continue class=on title="Load ${esc(latest.name)}">Continue <span class=sub>${esc(latest.name)}, turn ${latest.turn}</span></button>` : '') +
+    `<button data-a=intro data-v=setup class="${latest ? '' : 'on'}">New game</button>` +
+    '<button data-a=intro data-v=saves>Saved games</button>' +
+    '<button data-a=intro data-v=help>Instructions</button>' +
+    '</div>'
+  );
+}
+
+// The title screen's galaxy: drawn once face-on into a sprite (soft core, and a haze along two
+// spiral arms, like the map's glow but with no worlds), then shown tilted and turning slowly.
+let PREVIEW = null;
+function galaxyPreviewSprite() {
+  const S = 640;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.translate(S / 2, S / 2);
+  const rMax = S / 2 - 20;
+  const noise = () => Math.random() + Math.random() + Math.random() - 1.5;
+  const turns = 0.6 + Math.random() * 0.25;
+  g.globalCompositeOperation = 'lighter';
+  const blob = (x, y, r, rgba0) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, rgba0);
+    gr.addColorStop(1, 'rgba(120,135,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  // The same shape as the map's galaxies (see spiralPoint): a core and two arms.
+  for (let i = 0; i < 420; i++) {
+    let r, a;
+    if (Math.random() < 0.16) {
+      r = rMax * 0.17 * Math.sqrt(Math.random());
+      a = Math.random() * 2 * Math.PI;
+    } else {
+      const t = Math.pow(Math.random(), 0.85);
+      const arm = Math.floor(Math.random() * 2);
+      r = rMax * (0.14 + 0.86 * t) + noise() * rMax * 0.04;
+      a = arm * Math.PI + t * turns * 2 * Math.PI + noise() * (0.24 - 0.12 * t);
+    }
+    blob(Math.cos(a) * r, Math.sin(a) * r, 26, 'rgba(130,145,255,0.07)');
+    if (Math.random() < 0.5) {
+      g.fillStyle = 'rgba(220,228,255,0.5)';
+      g.fillRect(Math.cos(a) * r, Math.sin(a) * r, 1.2, 1.2);
+    }
+  }
+  const core = g.createRadialGradient(0, 0, 0, 0, 0, rMax);
+  core.addColorStop(0, 'rgba(255,236,200,0.7)');
+  core.addColorStop(0.08, 'rgba(255,214,170,0.35)');
+  core.addColorStop(0.3, 'rgba(170,150,255,0.12)');
+  core.addColorStop(1, 'rgba(80,90,200,0)');
+  g.fillStyle = core;
+  g.fillRect(-rMax, -rMax, rMax * 2, rMax * 2);
+  return cv;
+}
+
+function startPreview() {
+  if (!PREVIEW) {
+    // A fixed starfield to sit behind it.
+    const stars = document.createElement('canvas');
+    stars.width = stars.height = 1024;
+    const sg = stars.getContext('2d');
+    for (let i = 0; i < 600; i++) {
+      sg.globalAlpha = 0.1 + Math.random() * 0.45;
+      sg.fillStyle = Math.random() < 0.15 ? '#ffe9c8' : '#c8d0ff';
+      const s = Math.random() < 0.88 ? 1 : 1.6;
+      sg.fillRect(Math.random() * 1024, Math.random() * 1024, s, s);
+    }
+    PREVIEW = { sprite: galaxyPreviewSprite(), stars, running: false };
+  }
+  if (PREVIEW.running) return;
+  PREVIEW.running = true;
+  const frame = now => {
+    const cv = $('#galprev');
+    // Stop when the title screen isn't showing.
+    if (!cv || $('#ov').style.display == 'none') return (PREVIEW.running = false);
+    const r = cv.getBoundingClientRect();
+    const dpr = devicePixelRatio || 1;
+    if (cv.width != Math.round(r.width * dpr)) {
+      cv.width = Math.round(r.width * dpr);
+      cv.height = Math.round(r.height * dpr);
+    }
+    const x = cv.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, r.width, r.height);
+    x.drawImage(PREVIEW.stars, 0, 0);
+    x.drawImage(PREVIEW.stars, 1024, 0);
+    const size = Math.min(r.width * 0.9, r.height * 1.5);
+    x.save();
+    x.translate(r.width / 2, r.height / 2);
+    x.scale(1, 0.55); // tilted disc...
+    x.rotate(now / 60000); // ...turning once a minute
+    x.drawImage(PREVIEW.sprite, -size / 2, -size / 2, size, size);
+    x.restore();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// ---------- Setup game ----------
+
+function introSetup(back) {
+  const slider = (k, label) =>
+    `<p class=mu>${label}: <b id=sp-${k}v>x${PACE_PICK[k]}</b></p>` +
+    `<input type=range id=sp-${k} min=0.5 max=8 step=0.5 value=${PACE_PICK[k]} style="width:100%" aria-label="${label}">`;
+  return (
+    back +
+    '<h1>Set up a game</h1>' +
+    '<h3>Galaxy</h3>' +
+    `<p class=mu>Size: <span id=nsv>${galaxySizeText()}</span></p>` +
+    `<input type=range id=ns min=${MIN_STARS} max=${MAX_STARS} value=${NPL} style="width:100%" aria-label="Number of stars">` +
+    '<details><summary class=mu>Game pace (x1 is the normal, slow pace; raise these to test quickly)</summary>' +
+    slider('ship', 'Ship speed') + slider('growth', 'Population growth') + slider('research', 'Research') +
+    '</details>' +
+    '<h3>Your race</h3><div class=races>' +
+    RACES.map(
+      (r, i) =>
+        `<button class="r ${INTRO.race == i ? 'picked' : ''}" data-a=pickrace data-v=${i} aria-pressed=${INTRO.race == i}>` +
+        `<b>${r.n}</b><br><span class=mu>${r.note}</span></button>`
+    ).join('') +
+    '</div>' +
+    `<p class=start-row><button data-a=startgame class=on>Start game as ${RACES[INTRO.race].n}</button></p>`
+  );
+}
+
+// ---------- Saved games ----------
+
+function introSaves(back) {
+  return back + '<h1>Saved games</h1>' + saveList();
+}
+
+// ---------- Instructions ----------
+
+// Small illustrations, drawn in the map's style on black.
+const ILLO = {
+  worlds:
+    '<svg viewBox="0 0 220 60" class=illo role=img aria-label="World markers">' +
+    '<circle cx=25 cy=26 r=5 fill="#4fd1c5"/><circle cx=25 cy=26 r=8 fill=none stroke="#4fd1c5" stroke-opacity=.4 />' +
+    '<circle cx=80 cy=26 r=5 fill="#f6ad55"/>' +
+    '<circle cx=135 cy=26 r=5 fill="#58d68d"/>' +
+    '<circle cx=190 cy=26 r=5 fill=none stroke="#6b76a8" stroke-width=1.5 />' +
+    '<g fill="#8a94c0" font-size=10 text-anchor=middle><text x=25 y=50>yours</text><text x=80 y=50>rival</text><text x=135 y=50>habitable</text><text x=190 y=50>unknown</text></g></svg>',
+  scan:
+    '<svg viewBox="0 0 220 120" class=illo role=img aria-label="Scanner ranges">' +
+    '<defs><radialGradient id=ig><stop offset="0" stop-color="#ffe14d" stop-opacity=".12"/><stop offset=".85" stop-color="#ffe14d" stop-opacity=".08"/><stop offset="1" stop-color="#ffe14d" stop-opacity=".3"/></radialGradient>' +
+    '<radialGradient id=dg><stop offset=".4" stop-color="#ff6a3d" stop-opacity=".04"/><stop offset=".92" stop-color="#ff6a3d" stop-opacity=".05"/><stop offset="1" stop-color="#ff6a3d" stop-opacity=".35"/></radialGradient></defs>' +
+    '<circle cx=70 cy=60 r=55 fill="url(#dg)"/><circle cx=70 cy=60 r=24 fill="url(#ig)"/><circle cx=70 cy=60 r=4 fill="#4fd1c5"/>' +
+    '<g font-size=10><text x=135 y=48 fill="#ff6a3d">detect: you see</text><text x=135 y=60 fill="#ff6a3d">something is there</text>' +
+    '<text x=135 y=80 fill="#ffe14d">identify: you see</text><text x=135 y=92 fill="#ffe14d">what it is</text></g></svg>',
+  territory:
+    '<svg viewBox="0 0 220 90" class=illo role=img aria-label="Territory">' +
+    '<path d="M20 45 C20 15 70 10 95 25 C120 35 150 20 175 35 C200 50 190 80 160 78 C130 76 110 70 85 75 C50 82 20 72 20 45 Z" fill="#4fd1c5" fill-opacity=".1" stroke="#4fd1c5" stroke-opacity=".5" stroke-dasharray="2 4"/>' +
+    '<circle cx=55 cy=45 r=4 fill="#4fd1c5"/><circle cx=95 cy=45 r=4 fill="#4fd1c5"/><circle cx=160 cy=55 r=4 fill="#4fd1c5"/></svg>',
+  fleets:
+    '<svg viewBox="0 0 220 70" class=illo role=img aria-label="Fleets and routes">' +
+    '<circle cx=40 cy=40 r=5 fill="#4fd1c5"/><polygon points="32,24 36,32 28,32" fill="#4fd1c5"/><text x=18 y=31 font-size=9 fill="#4fd1c5" font-weight=bold>2</text>' +
+    '<line x1=40 y1=40 x2=185 y2=35 stroke="#4fd1c5" stroke-dasharray="4 4" stroke-opacity=".9"/>' +
+    '<polygon points="0,-5.5 4.5,3.5 -4.5,3.5" fill="#4fd1c5" transform="translate(110 38) rotate(88)"/>' +
+    '<circle cx=185 cy=35 r=5 fill=none stroke="#6b76a8" stroke-width=1.5 /><rect x=128 y=46 width=72 height=14 fill="#000" opacity=.75 /><text x=132 y=56 font-size=10 fill="#dfe6ff">75 ly · 3 turns</text></svg>',
+  combat:
+    '<svg viewBox="0 0 220 60" class=illo role=img aria-label="Battle marker">' +
+    '<g stroke="#e5604d" stroke-width=2 opacity=.85><line x1=40 y1=20 x2=60 y2=40 /><line x1=60 y1=20 x2=40 y2=40 /></g>' +
+    '<circle cx=50 cy=30 r=13 fill=none stroke="#e5604d" stroke-opacity=.55 /><circle cx=50 cy=30 r=5 fill="#f6ad55"/>' +
+    '<text x=80 y=34 font-size=10 fill="#8a94c0">a battle happened here last turn</text></svg>',
+};
+
+function introHelp(back) {
+  const sec = (title, body, illo = '') =>
+    `<section class=help><div><h3>${title}</h3>${body}</div>${illo ? `<div class=illo-box>${illo}</div>` : ''}</section>`;
+  return (
+    back +
+    '<h1>How to play</h1>' +
+    '<p>You lead one of three empires in a spiral galaxy. Each turn you give orders, then press <b>End turn</b>: ' +
+    'everyone’s orders happen at once and you get a report of what happened.</p>' +
+    sec('Winning', `<p>Hold half the worlds in the galaxy, or be the last empire with worlds or colony ships.</p>`) +
+    sec(
+      'Worlds',
+      '<p>Each world suits your race to a degree (its <b>habitability</b>), which caps how many people can live there. ' +
+        'Scouting a world tells you roughly how habitable it is; parking a ship there for a turn surveys it exactly, with its minerals.</p>',
+      ILLO.worlds
+    ) +
+    sec(
+      'Economy and production',
+      '<p>Worlds make <b>goods</b> from their people and factories, and dig <b>minerals</b> (transition, noble and light) with mines. ' +
+        'Each world has a <b>production queue</b>: factories, mines, defenses, scanners and ships. ' +
+        'A <b>production plan</b> (auto-build) can keep a queue topped up for you. A share of goods goes to <b>research</b>.</p>'
+    ) +
+    sec(
+      'Ships and fleets',
+      '<p>Design ship classes from hulls and parts (engines, weapons, armor, shields, scanners, cloaks, colonists). ' +
+        'Ships form <b>fleets</b>: select one and set a destination, a world or a point in space. ' +
+        'Colony ships settle unclaimed worlds or invade enemy ones. Your <b>command points</b> limit how many ships you can field.</p>',
+      ILLO.fleets
+    ) +
+    sec(
+      'Scanning and stealth',
+      '<p>You only see what your scanners see. The orange zone <b>detects</b> things; the smaller yellow zone <b>identifies</b> them. ' +
+        'Cloaks shrink the distance enemies can see your ships from; jammers make them harder to identify. ' +
+        'Scanning actively sees further but gives your fleet away.</p>',
+      ILLO.scan
+    ) +
+    sec('Territory', '<p>Your worlds claim the space around them; nearby worlds merge into larger regions. Shown with dotted borders.</p>', ILLO.territory) +
+    sec(
+      'Combat',
+      '<p>Fleets of rival empires in the same place fight. Small ships evade more fire; shields blunt beams, jammers blunt missiles. ' +
+        'Attacking a world hits its ships and defenses first; you can order a <b>bombardment</b> of its people, then <b>invade</b> with colony ships ' +
+        '(the troops fight over several turns). Damaged ships repair at your worlds.</p>',
+      ILLO.combat
+    ) +
+    sec(
+      'Controls',
+      '<p>Drag to pan, scroll or pinch to zoom. Tap a world or fleet to select it; tap empty space or press <b>Esc</b> to deselect. ' +
+        'The left rail opens each screen; the card at the top right shows your selection.</p>'
+    ) +
+    back
+  );
+}

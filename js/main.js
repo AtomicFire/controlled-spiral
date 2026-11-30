@@ -1,3 +1,3 @@
-// Start-up: show the race picker.
+// Start-up: show the title screen (see intro.js).
 
 intro();

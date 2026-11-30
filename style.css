@@ -516,3 +516,80 @@ b.detect {
 b.identify {
   color: var(--identify);
 }
+
+/* Start screens */
+.ovl h1.title {
+  text-align: center;
+  font-size: 34px;
+  letter-spacing: 0.02em;
+  margin: 4px 0 12px;
+}
+.galframe {
+  background: #000;
+  border: 1px solid var(--ln);
+  border-radius: 12px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+}
+.galframe canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.title-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 16px 0;
+}
+.title-acts button {
+  min-width: 150px;
+  padding: 9px 16px;
+  font-size: 16px;
+}
+.title-acts .sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+#ov .races button.r.picked {
+  border-color: var(--p0);
+  background: color-mix(in srgb, var(--p0) 16%, transparent);
+}
+.start-row {
+  text-align: center;
+  margin: 16px 0;
+}
+.start-row button {
+  padding: 9px 20px;
+  font-size: 16px;
+}
+section.help {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 14px;
+  align-items: center;
+  border-top: 1px solid var(--ln);
+  padding: 8px 0;
+}
+section.help:has(> div:only-child) {
+  grid-template-columns: 1fr;
+}
+.illo-box {
+  background: #000;
+  border-radius: 8px;
+  padding: 6px;
+}
+.illo {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (max-width: 600px) {
+  section.help {
+    grid-template-columns: 1fr;
+  }
+}

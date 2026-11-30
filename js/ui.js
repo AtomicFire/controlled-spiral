@@ -1080,6 +1080,7 @@ document.addEventListener('click', e => {
     } else SAVE_UI.del = null;
     return G && G.menu ? render() : intro();
   }
+  if (introAction(a, v)) return; // start screens (see intro.js)
   if (!G) return;
   const P = G.P[0];
   const p = G.pl[G.sel];
@@ -1132,7 +1133,7 @@ document.addEventListener('click', e => {
   } else if (a == 'menux') G.menu = false;
   else if (a == 'newg') {
     G.menu = false;
-    return intro();
+    return intro('setup');
   } else if (a == 'dosave') {
     const name = $('#svn').value;
     const err = saveGame(name);
@@ -1346,35 +1347,3 @@ addEventListener('keydown', e => {
   } else G.focus = 'none';
   render();
 });
-
-// ---------- Intro screen ----------
-
-// e.g. "72 stars, 1600 x 1060 ly. Hold 36 to win."
-const galaxySizeText = () => `<b>${NPL} stars</b>, ${GW} x ${GH} ly. Hold ${WIN} to win.`;
-
-// Pace multipliers picked on the start screen (kept between games).
-const PACE_PICK = { ...SPEED_DEFAULT };
-
-// Start screen: pick the galaxy size and pace (kept from the last game), then a race to begin;
-// or load a saved game.
-function intro() {
-  if (G) G.menu = false;
-  $('#rp').style.display = 'none';
-  $('#ov').style.display = 'block';
-  const slider = (k, label) =>
-    `<p class=mu>${label}: <b id=sp-${k}v>x${PACE_PICK[k]}</b></p>` +
-    `<input type=range id=sp-${k} min=0.5 max=8 step=0.5 value=${PACE_PICK[k]} style="width:100%" aria-label="${label}">`;
-  $('#ov').innerHTML =
-    '<div><h1>Stellar Conflict Test</h1><p>Settle worlds that suit your race, mine minerals, design ships and outgrow ' +
-    'two rival empires. Hold half the worlds in the galaxy to win.</p>' +
-    `<p class=mu>Galaxy size: <span id=nsv>${galaxySizeText()}</span></p>` +
-    `<input type=range id=ns min=${MIN_STARS} max=${MAX_STARS} value=${NPL} style="width:100%" aria-label="Number of stars">` +
-    '<details><summary class=mu>Game pace (x1 is the normal, slow pace; raise these to test quickly)</summary>' +
-    slider('ship', 'Ship speed') + slider('growth', 'Population growth') + slider('research', 'Research') +
-    '</details>' +
-    `<p class=mu>Pick your race to begin:</p><div class=races>` +
-    RACES.map(
-      (r, i) => `<button class=r onclick="newGame(${i}, PACE_PICK)"><b>${r.n}</b><br><span class=mu>${r.note}</span></button>`
-    ).join('') +
-    '</div><h3>Saved games</h3>' + saveList() + '</div>';
-}
