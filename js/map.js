@@ -18,6 +18,8 @@ function mapView(r) {
     if (!narrow) rr2 = right.left - 8;
     else b = Math.min(b, right.top - 8);
   }
+  // On narrow screens the empire summary and report toast also sit below the map area.
+  if (narrow) for (const id of ['toast', 'stats']) { const e = rect(id); if (e && e.height) b = Math.min(b, e.top - 8); }
   const w = Math.max(100, rr2 - l);
   const h = Math.max(100, b - t);
   return { x: l + w / 2, y: t + h / 2, w, h };

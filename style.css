@@ -115,27 +115,16 @@ canvas {
   display: none;
 }
 
-/* Top bar: empire summary, alerts, game menu and End turn. */
+/* Turn controls (top left): turn number, alerts, game menu, End turn. */
 #top {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 8px;
-  flex-wrap: wrap;
+  padding: 5px 6px 5px 10px;
 }
-#top .st {
-  padding: 0 10px;
-  border-right: 1px solid var(--ln);
+#top .turn {
+  margin-right: 6px;
   white-space: nowrap;
-}
-#top .st:last-of-type {
-  border-right: 0;
-}
-#top .acts {
-  margin-left: auto;
-  display: flex;
-  gap: 4px;
-  align-items: center;
 }
 #top button {
   margin: 0;
@@ -143,6 +132,37 @@ canvas {
 .alerts {
   color: var(--bad);
   border-color: var(--bad);
+}
+
+/* Empire summary (bottom left) */
+#stats {
+  width: 300px;
+  max-width: 100%;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+.stat-grid > div > span:first-child {
+  display: block;
+  font-size: 12px;
+  color: var(--mu);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar {
+  height: 4px;
+  background: var(--bg);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 3px;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--p0);
 }
 
 /* Left rail: map tools, then buttons that open each screen in the detail panel. */
@@ -167,8 +187,12 @@ canvas {
   height: 6px;
   margin: 0;
 }
+/* The toast and the empire summary sit at the bottom of the left column. */
+#toast:empty + #stats,
 #toast {
   margin-top: auto;
+}
+#toast {
   max-width: 280px;
   cursor: pointer;
   font-size: 14px;
@@ -275,8 +299,12 @@ canvas {
   #sel {
     max-height: 30vh;
   }
-  #top .wide {
-    display: none;
+  #stats {
+    width: 100%;
+  }
+  .stat-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    font-size: 13px;
   }
 }
 

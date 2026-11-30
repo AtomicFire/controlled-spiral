@@ -820,26 +820,36 @@ const SCREENS = [
 const screen = id => SCREENS.find(s => s[0] == id) || SCREENS[0];
 const detailOpen = () => G.dOpen !== false;
 
-// Top bar: empire summary, alerts, game menu and End turn.
+// Turn controls (top left): turn number, alerts, game menu and End turn.
 function topBar() {
+  const latest = G.reps[0];
+  const alerts = latest ? latest.ev.filter(e => e.k == 'alert' || e.k == 'warn').length : 0;
+  return (
+    `<b class=turn>Turn ${G.turn}</b>` +
+    (alerts ? `<button data-a=scr data-v=rep class=alerts title="Alerts and warnings this turn">\u26a0 ${alerts}</button>` : '') +
+    '<button data-a=menu>Game</button><button data-a=end class="on endturn">End turn</button>'
+  );
+}
+
+// Empire summary (bottom left): worlds, goods, minerals, command points and research.
+function statsPanel() {
   const P = G.P[0];
   const own = G.pl.filter(p => p.o == 0);
   const minerals = [0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0));
   const st = researchStats(P);
   const pts = st.perTurn * researchShare(P)[P.fld];
-  const left = pts ? Math.ceil((rc(P.t[P.fld]) - P.rp[P.fld]) / pts) : null;
-  const latest = G.reps[0];
-  const alerts = latest ? latest.ev.filter(e => e.k == 'alert' || e.k == 'warn').length : 0;
+  const need = rc(P.t[P.fld]);
+  const left = pts ? Math.ceil((need - P.rp[P.fld]) / pts) : null;
+  const bar = f => `<div class=bar><i style="width:${Math.min(100, Math.round(f * 100))}%"></i></div>`;
+  const cell = (label, value, title, extra = '') => `<div title="${title}"><span>${label}</span>${value}${extra}</div>`;
   return (
-    `<span class=st><b>Turn ${G.turn}</b></span>` +
-    `<span class=st title="Worlds you hold / worlds needed to win">Worlds ${own.length}/${WIN}</span>` +
-    `<span class=st title="Goods made per turn">Goods <span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span></span>` +
-    `<span class="st wide" title="Minerals stockpiled (${MINERALS})">${cf(minerals, 1, Math.floor)}</span>` +
-    `<span class=st title="Command points used / limit">CP ${cpUsed(0)}/${cpCap(P)}</span>` +
-    `<span class="st wide" title="Research focus">${FLD[P.fld]} ${P.t[P.fld] + 1}${left != null ? ': ' + turnsText(left) : ''}</span>` +
-    '<span class=acts>' +
-    (alerts ? `<button data-a=scr data-v=rep class=alerts title="Alerts and warnings this turn">⚠ ${alerts}</button>` : '') +
-    '<button data-a=menu>Game</button><button data-a=end class="on endturn">End turn</button></span>'
+    '<div class=stat-grid>' +
+    cell('Worlds', `${own.length} <span class=mu>/ ${WIN}</span>`, 'Worlds you hold / worlds needed to win') +
+    cell('Goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'Goods made per turn') +
+    cell('Minerals', cf(minerals, 1, Math.floor), `Minerals stockpiled (${MINERALS})`) +
+    cell('Command', `${cpUsed(0)} <span class=mu>/ ${cpCap(P)}</span>`, 'Command points used / limit', bar(cpUsed(0) / cpCap(P))) +
+    cell(`${FLD[P.fld]} ${P.t[P.fld] + 1}`, left != null ? turnsText(left) : 'no research', 'Research focus: next level', bar(P.rp[P.fld] / need)) +
+    '</div>'
   );
 }
 
@@ -943,7 +953,7 @@ function reportToast() {
   );
 }
 
-const PANELS = { top: topBar, rail: railPanel, lyr: layerMenu, sel: selCard, toast: reportToast };
+const PANELS = { top: topBar, stats: statsPanel, rail: railPanel, lyr: layerMenu, sel: selCard, toast: reportToast };
 
 // The detail panel: the current screen, with a header to hide or show it.
 function renderDetail() {
