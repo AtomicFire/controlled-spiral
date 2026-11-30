@@ -426,18 +426,32 @@ function placeLabels(x, labels, pr, groups, extra = []) {
   x.font = '11px sans-serif';
 }
 
-// Territory: each point of the map within TERR_RANGE ly of a world belongs to the owner of the
-// nearest such world, as far as you know (your own worlds, plus rival worlds your scanners have
-// seen, as of when you saw them).
+// Territory, as far as you know (your own worlds, plus rival worlds your scanners have seen, as
+// of when you saw them). Each world gives off "influence" that fades smoothly to nothing at
+// TERR_REACH ly; an owner's influence is the sum over its worlds, so nearby worlds blend into
+// one flowing region instead of a cluster of circles (like metaballs). A point belongs to an
+// owner where its influence is above TERR_LEVEL and stronger than any rival's; a little gentle
+// noise roughens the edges so they look organic rather than drawn with a compass.
 //
 // It's worked out on a fixed grid in galaxy coordinates (TERR_CELL ly apart), so it doesn't
 // shift as you zoom or pan, and only recomputed when ownership changes. For each owner, every
-// grid point gets a "depth" inside that owner's territory: positive inside, zero on the border,
-// negative outside. Borders are traced where the depth crosses zero (marching squares, with
-// interpolation, so they're smooth); the fill is a small image of the depths, scaled up with
-// smoothing, so its edge is soft.
+// grid point gets a "depth": positive inside, zero on the border, negative outside. Borders are
+// traced where the depth crosses zero (marching squares, with interpolation, so they're smooth);
+// the fill is a small image of the depths, scaled up with smoothing, so its edge is soft.
 const TERR_CELL = 8;
+const TERR_REACH = 120; // ly at which a world's influence fades to zero
+const TERR_LEVEL = 0.36; // influence needed to count as territory (a lone world: about 70 ly)
 let TERR = { key: null };
+
+// A world's influence at distance d: 1 at the world, easing smoothly to 0 at TERR_REACH.
+const influence = d => {
+  const t = 1 - (d * d) / (TERR_REACH * TERR_REACH);
+  return t > 0 ? t * t : 0;
+};
+
+// Gentle, fixed noise (a few overlapping waves), so borders wobble a little.
+const terrNoise = (x, y) =>
+  0.5 * Math.sin(x / 41 + 1.7 * Math.sin(y / 67)) + 0.35 * Math.sin(y / 29 + x / 53) + 0.25 * Math.sin((x + y) / 19);
 
 function territory() {
   const worlds = G.pl.map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 })).filter(w => w.o >= 0);
@@ -446,23 +460,35 @@ function territory() {
   const nx = Math.ceil(GW / TERR_CELL) + 1;
   const ny = Math.ceil(GH / TERR_CELL) + 1;
   const owners = [...new Set(worlds.map(w => w.o))];
-  const R = TERR_RANGE;
-  const out = { key, nx, ny, owners: {} };
+  // Influence of each owner at every grid point.
+  const field = {};
   for (const o of owners) {
     const mine = worlds.filter(w => w.o == o).map(w => w.p);
-    const others = worlds.filter(w => w.o != o).map(w => w.p);
-    const depth = new Float32Array(nx * ny);
-    for (let j = 0; j < ny; j++) {
-      const gy = j * TERR_CELL;
-      for (let i = 0; i < nx; i++) {
-        const gx = i * TERR_CELL;
-        let dOwn = 1e9;
-        for (const p of mine) dOwn = Math.min(dOwn, Math.hypot(p.x - gx, p.y - gy));
-        let dOther = 1e9;
-        for (const p of others) dOther = Math.min(dOther, Math.hypot(p.x - gx, p.y - gy));
-        // Inside if within range of one of o's worlds and nearer to it than to anyone else's.
-        depth[j * nx + i] = Math.min(R - dOwn, (dOther - dOwn) / 2);
+    const f = new Float32Array(nx * ny);
+    for (const p of mine) {
+      // Only grid points within reach of the world need updating.
+      const i0 = Math.max(0, Math.floor((p.x - TERR_REACH) / TERR_CELL));
+      const i1 = Math.min(nx - 1, Math.ceil((p.x + TERR_REACH) / TERR_CELL));
+      const j0 = Math.max(0, Math.floor((p.y - TERR_REACH) / TERR_CELL));
+      const j1 = Math.min(ny - 1, Math.ceil((p.y + TERR_REACH) / TERR_CELL));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) f[j * nx + i] += influence(Math.hypot(p.x - i * TERR_CELL, p.y - j * TERR_CELL));
       }
+    }
+    field[o] = f;
+  }
+  const out = { key, nx, ny, owners: {} };
+  for (const o of owners) {
+    const depth = new Float32Array(nx * ny);
+    const f = field[o];
+    for (let k = 0; k < depth.length; k++) {
+      let rival = 0;
+      for (const q of owners) if (q != o) rival = Math.max(rival, field[q][k]);
+      const gx = (k % nx) * TERR_CELL;
+      const gy = Math.floor(k / nx) * TERR_CELL;
+      const level = TERR_LEVEL * (1 + 0.12 * terrNoise(gx, gy));
+      // Inside if strong enough, and stronger than every rival (borders meet where they're equal).
+      depth[k] = Math.min(f[k] - level, (f[k] - rival) * 0.5);
     }
     out.owners[o] = { depth, lines: joinSegments(contour(depth, nx, ny)), img: null };
   }
@@ -553,7 +579,7 @@ function drawTerritory(x, r, sc, css) {
       const im = g.createImageData(T.nx, T.ny);
       const [cr, cg, cb] = [1, 3, 5].map(k => parseInt(col.slice(k, k + 2), 16));
       for (let k = 0; k < t.depth.length; k++) {
-        const a = Math.max(0, Math.min(1, t.depth[k] / 10));
+        const a = Math.max(0, Math.min(1, t.depth[k] / 0.25));
         im.data[k * 4] = cr;
         im.data[k * 4 + 1] = cg;
         im.data[k * 4 + 2] = cb;

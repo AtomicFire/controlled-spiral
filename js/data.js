@@ -236,8 +236,7 @@ const INTEL_PLANET = 0.08; // from a planetary scanner
 const INTEL_ACTIVE = 0.25; // from a fleet scanning actively
 const INTEL_PASSIVE = 0.1; // from a fleet scanning passively
 
-// Territory borders (map layer): space within this many ly of a world belongs to its owner.
-const TERR_RANGE = 70;
+// Territory borders (map layer): see TERR_REACH and TERR_LEVEL in map.js.
 
 // Scrapping returns this share of a ship's cost to the world that dismantles it.
 const SCRAP_RETURN = 0.8;
