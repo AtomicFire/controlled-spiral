@@ -148,18 +148,28 @@ function draw() {
     const px = X(gx);
     const py = Y(gy);
     const R = range * sc;
-    // Detect zone orange, identify zone yellow (the same colours as the distances on the card).
+    // Shaded like a radial wave, with no hard lines: faint ripples spreading outward, and a
+    // soft bright crest where each zone ends. Identify zone yellow, detect zone orange (the same
+    // colours as the distances on the card).
     const g = x.createRadialGradient(px, py, 0, px, py, R);
-    g.addColorStop(0, 'rgba(247,220,111,0.10)');
-    g.addColorStop(share, 'rgba(247,220,111,0.07)');
-    g.addColorStop(Math.min(1, share + 0.001), 'rgba(255,159,67,0.04)');
-    g.addColorStop(1, 'rgba(255,159,67,0.03)');
+    const crest = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
+    const N = 90;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const inner = t <= share;
+      const ripple = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * t * 7), 6) * 0.025;
+      const a =
+        (inner ? 0.05 : 0.022) +
+        ripple +
+        (inner ? 0.11 * crest(t, share, 0.03) : 0.04 * crest(t, share, 0.03)) +
+        0.13 * crest(t, 1, 0.035);
+      const [r, gg, b] = inner ? [247, 220, 111] : [255, 159, 67];
+      g.addColorStop(t, `rgba(${r},${gg},${b},${Math.min(0.3, a).toFixed(3)})`);
+    }
     x.fillStyle = g;
     x.beginPath();
     x.arc(px, py, R, 0, 7);
     x.fill();
-    ring(px, py, R, MAP_COL['--detect'], 0.6, null, 1);
-    ring(px, py, R * share, MAP_COL['--identify'], 0.55, null, 1);
   };
   if (L.scan && sp && sp.o == 0 && G.focus != 'fleet') scanZone(sp.x, sp.y, psr(sp), scanShare(sp));
   if (L.scan && sf && sf.o == 0 && G.focus == 'fleet') scanZone(sf.x, sf.y, fleetScan(sf), detailShare(G.P[0]));
