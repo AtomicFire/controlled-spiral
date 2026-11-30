@@ -34,6 +34,31 @@ const MAP_COL = {
 };
 const mc = n => MAP_COL[n] || n;
 
+// The selected scanner's ripples move outward one band every SCAN_PULSE_MS milliseconds. While a
+// scan range is showing, the map redraws about SCAN_FPS times a second to animate them (and not
+// at all otherwise, or when the page is hidden).
+const SCAN_PULSE_MS = 2500;
+const SCAN_FPS = 30;
+const scanShowing = () => {
+  if (!G || !G.ly || !G.ly.scan || G.over) return false;
+  if (G.focus == 'fleet') return G.fl.some(f => f.id == G.fsel && f.o == 0);
+  return G.focus != 'none' && G.pl[G.sel] && G.pl[G.sel].o == 0;
+};
+{
+  let last = 0;
+  const tick = now => {
+    if (now - last >= 1000 / SCAN_FPS && !document.hidden && scanShowing()) {
+      last = now;
+      draw();
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// Cached background layer (see draw).
+let BG = { key: null, cv: null };
+
 // Faint background stars, fixed for each galaxy (worked out from its rotation, not saved).
 let SPECKS = { key: null, list: [] };
 function specks() {
@@ -103,43 +128,58 @@ function draw() {
     x.stroke();
   };
 
-  // Space, then the galaxy's glow: a warm core fading to a faint blue haze, plus a soft glow
-  // around every star so the spiral arms show.
-  x.fillStyle = '#000';
-  x.fillRect(0, 0, r.width, r.height);
-  for (const s of specks()) {
-    x.globalAlpha = s.a;
-    x.fillStyle = '#c8d0ff';
-    x.fillRect(X(s.x), Y(s.y), s.s, s.s);
-  }
-  x.globalAlpha = 1;
-  const rMax = (GW / 2 - 40) * sc;
-  const tilt = (GH / 2 - 30) / (GW / 2 - 40);
-  x.save();
-  x.translate(X(GW / 2), Y(GH / 2));
-  x.scale(1, tilt);
-  const core = x.createRadialGradient(0, 0, 0, 0, 0, rMax * 1.05);
-  core.addColorStop(0, 'rgba(255,236,200,0.55)');
-  core.addColorStop(0.1, 'rgba(255,214,170,0.30)');
-  core.addColorStop(0.3, 'rgba(170,150,255,0.14)');
-  core.addColorStop(0.65, 'rgba(110,120,240,0.07)');
-  core.addColorStop(1, 'rgba(80,90,200,0)');
-  x.fillStyle = core;
-  x.fillRect(-rMax * 1.05, -rMax * 1.05, rMax * 2.1, rMax * 2.1);
-  x.restore();
-  x.globalCompositeOperation = 'lighter';
-  const haze = Math.max(18, 58 * sc); // at least 18px, so the arms show when zoomed out
-  for (const p of G.pl) {
-    const g = x.createRadialGradient(X(p.x), Y(p.y), 0, X(p.x), Y(p.y), haze);
-    g.addColorStop(0, 'rgba(130,145,255,0.15)');
-    g.addColorStop(0.5, 'rgba(120,135,255,0.06)');
-    g.addColorStop(1, 'rgba(120,135,255,0)');
-    x.fillStyle = g;
-    x.fillRect(X(p.x) - haze, Y(p.y) - haze, haze * 2, haze * 2);
-  }
-  x.globalCompositeOperation = 'source-over';
+  // Background: space, the galaxy's glow and territory. It only changes when the view or the
+  // territory changes, so it's drawn once onto a cached canvas and copied on other frames (the
+  // scanner animation redraws the map many times a second).
+  const bgKey = [r.width, r.height, dpr, G.ox, G.oy, sc, L.terr ? 1 : 0, L.terr ? territory().key : '', GAL.rot].join('|');
+  if (BG.key !== bgKey) {
+    BG.key = bgKey;
+    BG.cv = BG.cv || document.createElement('canvas');
+    BG.cv.width = c.width;
+    BG.cv.height = c.height;
+    const x = BG.cv.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Space, then the galaxy's glow: a warm core fading to a faint blue haze, plus a soft glow
+    // around every star so the spiral arms show.
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, r.width, r.height);
+    for (const s of specks()) {
+      x.globalAlpha = s.a;
+      x.fillStyle = '#c8d0ff';
+      x.fillRect(X(s.x), Y(s.y), s.s, s.s);
+    }
+    x.globalAlpha = 1;
+    const rMax = (GW / 2 - 40) * sc;
+    const tilt = (GH / 2 - 30) / (GW / 2 - 40);
+    x.save();
+    x.translate(X(GW / 2), Y(GH / 2));
+    x.scale(1, tilt);
+    const core = x.createRadialGradient(0, 0, 0, 0, 0, rMax * 1.05);
+    core.addColorStop(0, 'rgba(255,236,200,0.55)');
+    core.addColorStop(0.1, 'rgba(255,214,170,0.30)');
+    core.addColorStop(0.3, 'rgba(170,150,255,0.14)');
+    core.addColorStop(0.65, 'rgba(110,120,240,0.07)');
+    core.addColorStop(1, 'rgba(80,90,200,0)');
+    x.fillStyle = core;
+    x.fillRect(-rMax * 1.05, -rMax * 1.05, rMax * 2.1, rMax * 2.1);
+    x.restore();
+    x.globalCompositeOperation = 'lighter';
+    const haze = Math.max(18, 58 * sc); // at least 18px, so the arms show when zoomed out
+    for (const p of G.pl) {
+      const g = x.createRadialGradient(X(p.x), Y(p.y), 0, X(p.x), Y(p.y), haze);
+      g.addColorStop(0, 'rgba(130,145,255,0.15)');
+      g.addColorStop(0.5, 'rgba(120,135,255,0.06)');
+      g.addColorStop(1, 'rgba(120,135,255,0)');
+      x.fillStyle = g;
+      x.fillRect(X(p.x) - haze, Y(p.y) - haze, haze * 2, haze * 2);
+    }
+    x.globalCompositeOperation = 'source-over';
 
-  if (L.terr) drawTerritory(x, r, sc, mc);
+    if (L.terr) drawTerritory(x, r, sc, mc);
+  }
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.drawImage(BG.cv, 0, 0);
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   // Scanner range of the selected world or fleet: a softly shaded disc out to the full range
   // (where things are detected), a brighter inner disc for the identify zone, and solid edges
@@ -154,10 +194,11 @@ function draw() {
     const g = x.createRadialGradient(px, py, 0, px, py, R);
     const crest = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
     const N = 90;
+    const phase = (performance.now() / SCAN_PULSE_MS) % 1; // ripples drift outward over time
     for (let i = 0; i <= N; i++) {
       const t = i / N;
       const inner = t <= share;
-      const ripple = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * t * 7), 6) * 0.025;
+      const ripple = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * 7 - phase)), 6) * 0.025;
       const a =
         (inner ? 0.05 : 0.022) +
         ripple +
@@ -314,7 +355,8 @@ function draw() {
   // marker's screen position (f._x/f._y) so taps can find it.
   G.fl.forEach(f => (f._x = null));
   const groups = new Map();
-  (L.fleets ? G.fl.filter(f => f.o == 0 || detFleet(f) > 0) : []).forEach(f => {
+  const src0 = scanners(0); // your scanners, worked out once for every fleet's visibility check
+  (L.fleets ? G.fl.filter(f => f.o == 0 || detFleet(f, 0, src0) > 0) : []).forEach(f => {
     const key = f.o + (f.at != null ? '|p' + f.at : '|x' + Math.round(f.x / 6) + ',' + Math.round(f.y / 6));
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(f);
