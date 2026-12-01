@@ -117,7 +117,7 @@ function layerMenu() {
   if (!G.lyo) return '';
   const layers = [
     ['scan', 'Scanner range of the selection'],
-    ['scov', 'Scan coverage (yours, and rivals\u2019 as far as you know)'],
+    ['scov', 'Scan coverage (intel)'],
     ['fleets', 'Fleets'],
     ['routes', 'Routes'],
     ['labels', 'Names'],

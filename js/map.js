@@ -47,16 +47,19 @@ const mc = n => MAP_COL[n] || n;
 // Pre-drawn frames of a scanner's range for an identify share: faint ripples spreading outward,
 // a soft bright crest where each zone ends (identify yellow, detect orange, the same colours as
 // the distances on the card), and a thin darker band just outside the identify crest so it
-// stands out. SCAN_FRAMES frames cover one ripple's movement; a few shares are kept.
+// stands out. SCAN_FRAMES frames cover one ripple's movement; a few variants are kept.
+// Options: rgb = one colour for both zones (rival scanners, red), size = sprite size in px, and
+// onBlack = drawn on opaque black, for the coverage layer, which merges many of these with
+// 'lighten' so overlaps don't get brighter (the dark band is left out there).
 const COV = {}; // offscreen canvas for the scan coverage layer
-const ENEMY_PULSE_MS = 3000; // one fade in and out of the rival scan ranges
+const ENEMY_RGB = [229, 96, 77]; // rival scan ranges (the map's --bad red)
 const SCAN_FRAMES = 16;
 const SCAN_SPRITE = 320; // px
 const SCAN_CACHE = new Map();
-function scanFrames(share) {
-  const key = share.toFixed(3);
+function scanFrames(share, { rgb = null, size = SCAN_SPRITE, onBlack = false } = {}) {
+  const key = [share.toFixed(3), rgb, size, onBlack].join('|');
   if (SCAN_CACHE.has(key)) return SCAN_CACHE.get(key);
-  if (SCAN_CACHE.size >= 4) SCAN_CACHE.delete(SCAN_CACHE.keys().next().value);
+  if (SCAN_CACHE.size >= 12) SCAN_CACHE.delete(SCAN_CACHE.keys().next().value);
   const crest = (t, at, w) => Math.exp(-(((t - at) / w) ** 2));
   const dark = 0.035;
   const N = 90;
@@ -64,24 +67,28 @@ function scanFrames(share) {
   for (let f = 0; f < SCAN_FRAMES; f++) {
     const phase = f / SCAN_FRAMES;
     const cv = document.createElement('canvas');
-    cv.width = cv.height = SCAN_SPRITE;
+    cv.width = cv.height = size;
     const x = cv.getContext('2d');
-    const R = SCAN_SPRITE / 2;
+    if (onBlack) {
+      x.fillStyle = '#000';
+      x.fillRect(0, 0, size, size);
+    }
+    const R = size / 2;
     const g = x.createRadialGradient(R, R, 0, R, R, R);
     for (let i = 0; i <= N; i++) {
       const t = i / N;
       const inner = t <= share;
       const ripple = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * 7 - phase)), 6) * 0.04;
-      const shadow = t > share && t < share + dark ? 1 - (t - share) / dark : 0;
+      const shadow = !onBlack && share > 0 && t > share && t < share + dark ? 1 - (t - share) / dark : 0;
       if (shadow > 0.3) {
         g.addColorStop(t, `rgba(0,0,0,${(0.2 * shadow).toFixed(3)})`);
         continue;
       }
-      const a = (inner ? 0.05 : 0.035) + ripple * (inner ? 0.75 : 1) + (inner ? 0.17 * crest(t, share, 0.025) : 0) + 0.24 * crest(t, 1, 0.03);
-      const [r, gg, b] = inner ? IDENTIFY_RGB : DETECT_RGB;
+      const a = (inner ? 0.05 : 0.035) + ripple * (inner ? 0.75 : 1) + (inner && share > 0 ? 0.17 * crest(t, share, 0.025) : 0) + 0.24 * crest(t, 1, 0.03);
+      const [r, gg, b] = rgb || (inner ? IDENTIFY_RGB : DETECT_RGB);
       g.addColorStop(t, `rgba(${r},${gg},${b},${Math.min(0.42, a).toFixed(3)})`);
     }
-    g.addColorStop(1, `rgba(${DETECT_RGB.join(',')},0.3)`);
+    g.addColorStop(1, `rgba(${(rgb || DETECT_RGB).join(',')},0.3)`);
     x.fillStyle = g;
     x.beginPath();
     x.arc(R, R, R, 0, 7);
@@ -99,7 +106,7 @@ const SCAN_PULSE_MS = 2500;
 const SCAN_FPS = 24;
 const scanShowing = () => {
   if (!G || !G.ly || G.over) return false;
-  if (G.ly.scov) return true; // the coverage layer's rival ranges fade in and out
+  if (G.ly.scov) return true; // the coverage layer's ripples move too
   if (!G.ly.scan) return false;
   if (G.focus == 'fleet') return G.fl.some(f => f.id == G.fsel && f.o == 0);
   return G.focus != 'none' && G.pl[G.sel] && G.pl[G.sel].o == 0;
@@ -349,8 +356,10 @@ function draw() {
   // (unlike the dotted territory borders). The exact distances are on the selection card.
   // Scanner range of the selection, shaded like a radial wave (see scanFrames). The frames are
   // pre-drawn, so each animation frame is just one scaled image.
-  // Scan coverage layer: every scanner you have, merged (overlaps don't get darker): orange where
-  // things are detected, yellow where they are identified.
+  // Scan coverage layer (yours, and rivals' as far as you know): every scanner drawn with the
+  // same moving ripples as a selected scanner's range (see scanFrames), yours in yellow/orange
+  // and rivals' in red (see knownEnemyScanners). They're merged on a black canvas with
+  // 'lighten', so overlaps don't get brighter, then added onto the map with 'screen'.
   if (L.scov) {
     const cv = x.canvas;
     if (!COV.cv) COV.cv = document.createElement('canvas');
@@ -359,46 +368,27 @@ function draw() {
       COV.cv.height = cv.height;
     }
     const c = COV.cv.getContext('2d');
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, cv.width, cv.height);
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const src = scanners(0);
-    const discs = (col, k) => {
-      c.fillStyle = col;
-      c.beginPath();
-      src.forEach(s => {
-        const R = s.r * (k ? s.fr : 1) * sc;
-        c.moveTo(X(s.x) + R, Y(s.y));
-        c.arc(X(s.x), Y(s.y), R, 0, 7);
+    const f = Math.floor(((performance.now() / SCAN_PULSE_MS) % 1) * SCAN_FRAMES);
+    const cover = (list, opts) => {
+      c.globalCompositeOperation = 'source-over';
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, cv.width, cv.height);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.globalCompositeOperation = 'lighten';
+      list.forEach(s => {
+        const R = s.r * sc;
+        if (X(s.x) + R < 0 || X(s.x) - R > r.width || Y(s.y) + R < 0 || Y(s.y) - R > r.height) return;
+        c.drawImage(scanFrames(opts.rgb ? 0 : Math.round(s.fr * 20) / 20, opts)[f], X(s.x) - R, Y(s.y) - R, R * 2, R * 2);
       });
-      c.fill();
+      x.save();
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.globalCompositeOperation = 'screen';
+      x.drawImage(COV.cv, 0, 0);
+      x.restore();
     };
-    discs(`rgb(${DETECT_RGB.join(',')})`, 0);
-    discs(`rgb(${IDENTIFY_RGB.join(',')})`, 1);
-    x.save();
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    x.globalAlpha = 0.13;
-    x.drawImage(COV.cv, 0, 0);
-    x.restore();
-
-    // Rival scanners you know of (see knownEnemyScanners), merged in red, slowly fading in and
-    // out so they read as estimates and stand apart from your own coverage.
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, cv.width, cv.height);
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = mc('--bad');
-    c.beginPath();
-    knownEnemyScanners().forEach(s => {
-      const R = s.r * sc;
-      c.moveTo(X(s.x) + R, Y(s.y));
-      c.arc(X(s.x), Y(s.y), R, 0, 7);
-    });
-    c.fill();
-    x.save();
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    x.globalAlpha = 0.06 + 0.2 * (0.5 + 0.5 * Math.sin((2 * Math.PI * performance.now()) / ENEMY_PULSE_MS));
-    x.drawImage(COV.cv, 0, 0);
-    x.restore();
+    cover(scanners(0), { size: 160, onBlack: true });
+    cover(knownEnemyScanners(), { rgb: ENEMY_RGB, size: 160, onBlack: true });
   }
 
   const scanZone = (gx, gy, range, share) => {
