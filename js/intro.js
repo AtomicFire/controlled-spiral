@@ -41,14 +41,15 @@ function introAction(a, v) {
 function introTitle() {
   const latest = saveIndex()[0];
   return (
-    '<h1 class=title>Stellar Conflict Test</h1>' +
+    `<h1 class=title>Stellar Conflict <span class=build>Build ${BUILD}</span></h1>` +
     '<div class=galframe><canvas id=galprev></canvas></div>' +
     '<div class=title-acts>' +
     (latest ? `<button data-a=continue class=on title="Load ${esc(latest.name)}">Continue <span class=sub>${esc(latest.name)}, ${dateText(latest.turn)}</span></button>` : '') +
     `<button data-a=intro data-v=setup class="${latest ? '' : 'on'}">New game</button>` +
     '<button data-a=intro data-v=saves>Saved games</button>' +
     '<button data-a=intro data-v=help>Instructions</button>' +
-    '</div>'
+    '</div>' +
+    '<p class=devnote>\u26a0 Development build: the game is still changing, and saved games may stop working or be lost in a later build.</p>'
   );
 }
 
@@ -383,6 +384,8 @@ function introHelp(back) {
         'appear in the panel on the right. Click empty space or press <b>Esc</b> to deselect.</p>' +
         '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there, or hold <b>Shift</b> to preview the course and click to confirm. ' +
         'Right-click a world with no fleet selected for a quick menu. The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left.</p>' +
+        '<p>At the top left, <b>Menu</b> saves and loads games and returns to the main menu, and <b>Report</b> turns red when something needs your attention. ' +
+        'Hover over an icon or button to see what it means.</p>' +
         '<p>Keyboard: <b>Space</b> ends the month, <b>Tab</b> selects your next idle fleet, <b>F</b> centres the map on your selection, ' +
         '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>B</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
         '<b>W A S D</b> or the arrow keys pan, <b>+</b> and <b>\u2212</b> zoom, <b>[</b> and <b>]</b> switch the right panel\u2019s tabs, ' +

@@ -1101,3 +1101,17 @@ kbd {
 .rp-sub .sis {
   display: inline-flex;
 }
+/* Title screen: build number and development warning. */
+.title .build {
+  font-size: 0.45em;
+  font-weight: 500;
+  color: var(--mu);
+  vertical-align: middle;
+}
+.devnote {
+  max-width: 560px;
+  margin: 14px auto 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--rs);
+}

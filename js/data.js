@@ -266,6 +266,9 @@ const SAME_PLACE = 15;
 // Player names and colours (player 0 is you), and research field names.
 const NAMEP = ['You', 'Crimson League', 'Amber Pact'];
 // The year the game starts in; each turn is a month (see dateText in state.js).
+// Build number shown on the title screen: the number of commits in the published version.
+// Raise it with each release.
+const BUILD = 68;
 const START_YEAR = 2500;
 // Your empire's name if you don't choose one on the setup screen.
 const DEFAULT_EMPIRE = 'Terran Accord';
