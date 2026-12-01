@@ -348,10 +348,13 @@ function introHelp(back) {
     ) +
     sec(
       'Controls',
-      '<p>Drag to pan; scroll or pinch to zoom. Click a world or fleet to select it, and click empty space or press <b>Esc</b> to deselect. ' +
-        'The buttons on the left open each screen, and the card at the top right shows your selection.</p>' +
+      '<p>Drag to pan; scroll or pinch to zoom. Click a world or fleet on the map or in the list on the left to select it; its details and actions ' +
+        'appear in the panel on the right. Click empty space or press <b>Esc</b> to deselect.</p>' +
+        '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there; hold <b>Shift</b> to preview the course first. ' +
+        'Right-click a world with no fleet selected for a quick menu. The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left.</p>' +
         '<p>Keyboard: <b>Space</b> ends the turn, <b>Tab</b> selects your next idle fleet, <b>F</b> centres the map on your selection, ' +
-        '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> opens the turn report, and <b>Esc</b> cancels or deselects.</p>'
+        '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>D</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
+        '<b>Ctrl+1\u20139</b> gives the selected fleet a number key, and <b>Esc</b> cancels or deselects.</p>'
     ) +
     back
   );

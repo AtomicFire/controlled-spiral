@@ -5,21 +5,23 @@
 // (top bar, left rail, right column; on narrow screens the right column sits at the bottom).
 // Returns the centre of that area and its size, in screen pixels.
 function mapView(r) {
-  const rect = id => ($('#' + id) && $('#' + id).offsetParent ? $('#' + id).getBoundingClientRect() : null);
-  const top = rect('top');
-  const rail = rect('rail');
+  const rect = id => ($('#' + id) && $('#' + id).offsetParent && $('#' + id).innerHTML ? $('#' + id).getBoundingClientRect() : null);
+  const left = rect('left');
   const right = rect('right');
-  const narrow = innerWidth <= 700;
-  let l = rail && !narrow ? rail.right + 8 : 0;
-  let t = narrow && rail ? rail.bottom + 8 : top ? top.bottom + 8 : 0;
+  const status = rect('status');
+  const narrow = innerWidth <= 760;
+  let l = 0;
+  let t = 0;
   let rr2 = r.width;
-  let b = r.height;
-  if (right && right.width > 0) {
-    if (!narrow) rr2 = right.left - 8;
-    else b = Math.min(b, right.top - 8);
+  let b = status ? status.top - 4 : r.height;
+  if (narrow) {
+    // Phones: the outliner is a strip along the top and the right panel a drawer at the bottom.
+    if (left) t = left.bottom + 6;
+    if (right) b = Math.min(b, right.top - 6);
+  } else {
+    if (left) l = left.right + 8;
+    if (right) rr2 = right.left - 8;
   }
-  // On narrow screens the empire summary and report toast also sit below the map area.
-  if (narrow) for (const id of ['toast', 'stats']) { const e = rect(id); if (e && e.height) b = Math.min(b, e.top - 8); }
   const w = Math.max(100, rr2 - l);
   const h = Math.max(100, b - t);
   return { x: l + w / 2, y: t + h / 2, w, h };
@@ -385,12 +387,44 @@ function draw() {
       });
   }
 
-  // While picking a destination with the mouse, show distance/turns to the point under the cursor.
-  if (G.arm && sf && sf.o == 0 && G.hover) {
-    const d = Math.round(dist(sf, G.hover));
-    cross(X(G.hover.x), Y(G.hover.y), mc('--tx'));
+  // Course preview (hold Shift, or while picking a destination): a line from the selected fleet
+  // to the world or point under the cursor, labelled with distance and turns, and for colony
+  // fleets the world's habitability as far as you know it.
+  if ((G.arm || G.shift) && sf && sf.o == 0 && G.focus == 'fleet' && G.hover) {
+    const tgt = snapTarget(G.hover);
+    const d = Math.round(dist(sf, tgt));
+    x.setLineDash([5, 4]);
+    x.strokeStyle = mc('--p0');
+    x.lineWidth = 1.5;
+    x.beginPath();
+    x.moveTo(X(sf.x), Y(sf.y));
+    x.lineTo(X(tgt.x), Y(tgt.y));
+    x.stroke();
+    x.setLineDash([]);
+    if (tgt.n) ring(X(tgt.x), Y(tgt.y), pr + 7, mc('--p0'), 0.9, null, 1.2);
+    else cross(X(tgt.x), Y(tgt.y), mc('--p0'));
+    const l1 = `${tgt.n ? tgt.n + ' \u00b7 ' : ''}${d} ly \u00b7 ${turnsText(Math.ceil(d / fs(sf).spd))}`;
+    let l2 = '';
+    let c2 = mc('--mu');
+    if (tgt.n && fs(sf).col > 0) {
+      const k = tgt.k;
+      if (k && k.o >= 0) [l2, c2] = [k.o == 0 ? 'yours' : 'held by ' + NAMEP[k.o], mc(COL[k.o])];
+      else if (k && k.h == 2) [l2, c2] = [`${hab(0, tgt)}% habitable \u00b7 unclaimed`, mc(hab(0, tgt) ? '--ok' : '--bad')];
+      else if (k && k.h == 1) [l2, c2] = [`looks ${habBand(hab(0, tgt))[0]}`, mc(habBand(hab(0, tgt))[1])];
+      else l2 = 'habitability unknown';
+    }
+    x.font = '11px sans-serif';
+    const w = Math.max(x.measureText(l1).width, l2 ? x.measureText(l2).width : 0);
+    const lx = X(tgt.x) + 12;
+    const ly = Y(tgt.y) - 18;
+    x.fillStyle = 'rgba(0,0,0,0.8)';
+    x.fillRect(lx - 4, ly - 12, w + 8, l2 ? 30 : 17);
     x.fillStyle = mc('--tx');
-    x.fillText(d + ' ly, ' + Math.ceil(d / fs(sf).spd) + 't', X(G.hover.x) + 8, Y(G.hover.y) - 8);
+    x.fillText(l1, lx, ly);
+    if (l2) {
+      x.fillStyle = c2;
+      x.fillText(l2, lx, ly + 14);
+    }
   }
 
   // Your homeworld (if you still hold it) and your most populous world get highlighted names.
@@ -827,8 +861,48 @@ function drawTerritory(x, r, sc, css) {
   x.globalAlpha = 1;
 }
 
+// Send your fleet f to world p, or (p null) to the point (wx, wy) in deep space. Sending it to
+// the world it's already at cancels its move.
+function sendFleet(f, p, wx, wy) {
+  setAuto(f, null);
+  f.wd = null;
+  f.tgt = null;
+  if (p) {
+    f.dest = p.id === f.at ? null : p.id;
+    f.wp = null;
+  } else {
+    f.dest = null;
+    f.wp = { x: Math.max(0, Math.min(GW, Math.round(wx))), y: Math.max(0, Math.min(GH, Math.round(wy))) };
+  }
+}
+
+// The world under a map point if it's within a few pixels, else the point itself.
+function snapTarget(pt) {
+  const b = G.pl.reduce((m, p) => (dist(p, pt) < dist(m, pt) ? p : m));
+  return dist(b, pt) * G.sc <= 14 ? b : pt;
+}
+
+// Right-click: with one of your fleets selected, send it there (a world near the cursor, or
+// that point in space). Otherwise, on a world, open its menu. (Long-press on touch screens.)
+$('#cv').addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (!G || G.over) return;
+  const r = e.target.getBoundingClientRect();
+  const wx = (e.clientX - r.left - G.ox) / G.sc;
+  const wy = (e.clientY - r.top - G.oy) / G.sc;
+  const tgt = snapTarget({ x: wx, y: wy });
+  const f = G.focus == 'fleet' && fl();
+  if (f) {
+    sendFleet(f, tgt.n ? tgt : null, wx, wy);
+    G.arm = false;
+    return render();
+  }
+  if (tgt.n) showMenu(e.clientX, e.clientY, tgt);
+});
+
 // Tap on the map: select a fleet, select a world, or set the selected fleet's destination.
 $('#cv').addEventListener('click', e => {
+  hideMenu();
   if (!G || G.over) return;
   if (G.nc) {
     // This "click" was the end of a drag.
@@ -863,11 +937,8 @@ $('#cv').addEventListener('click', e => {
       const group = G.fl.filter(f => f._x == hit[1]._x && f._y == hit[1]._y);
       const i = group.findIndex(f => f.id == G.fsel);
       const pick = G.focus == 'fleet' && i >= 0 ? group[(i + 1) % group.length] : group[0];
-      // Select the fleet: the selection card shows it. The detail panel only follows along if
-      // it's already showing a world or fleet.
-      G.fsel = pick.id;
-      G.focus = 'fleet';
-      if (G.tab == 'planet') G.tab = 'fleet';
+      // Select the fleet (closing any open drawer).
+      Object.assign(G, { fsel: pick.id, focus: 'fleet', drawer: null });
       return render();
     }
   }
@@ -881,33 +952,40 @@ $('#cv').addEventListener('click', e => {
     // Picking a destination: a planet, or (tapping empty space) that point in deep space.
     // Tapping the fleet's own world cancels its move.
     const f = fl();
-    if (f) {
-      setAuto(f, null);
-      f.wd = null;
-      if (onPlanet) {
-        f.dest = p.id === f.at ? null : p.id;
-        f.wp = null;
-      } else {
-        f.dest = null;
-        f.wp = { x: Math.max(0, Math.min(GW, Math.round(wx))), y: Math.max(0, Math.min(GH, Math.round(wy))) };
-      }
-    }
+    if (f) sendFleet(f, onPlanet ? p : null, wx, wy);
     G.arm = false;
     G.hover = null;
     G.focus = 'fleet';
   } else {
-    // Tapping empty space deselects: the selection card, scanner range and route label go away.
+    // Tapping empty space deselects (and closes any drawer): the panel, scanner range and
+    // route label go away.
     if (!onPlanet) {
-      if (G.focus == 'none') return;
-      G.focus = 'none';
+      if (G.focus == 'none' && !G.drawer) return;
+      Object.assign(G, { focus: 'none', drawer: null });
       return render();
     }
-    G.sel = p.id;
-    G.focus = 'planet';
-    if (G.tab == 'fleet') G.tab = 'planet';
+    Object.assign(G, { sel: p.id, focus: 'planet', drawer: null });
   }
   render();
 });
+
+// ---------- Hover cards ----------
+
+// What you know about world p, for its hover card.
+function worldTip(p) {
+  const k = p.k;
+  const owner = p.o == 0 ? 0 : k && k.o >= 0 ? k.o : -1;
+  let s = `<b style="color:${owner >= 0 ? mc(COL[owner]) : mc('--tx')}">${p.n}</b>`;
+  if (p.o == 0) {
+    s += `<br>${Math.round(p.pop)}k people \u00b7 ${res(p)} goods \u00b7 ${p.q.length ? 'building ' + p.q[0].l : 'queue empty'}`;
+  } else {
+    s += `<br>${owner > 0 ? NAMEP[owner] : k ? 'Unclaimed' : 'Not scanned yet'}` + (owner > 0 && k.pop != null ? ` \u00b7 pop ${k.approx ? 'about ' : ''}${k.pop}k` : '');
+  }
+  const kh = p.o == 0 ? 2 : (k && k.h) || 0;
+  if (kh == 2) s += `<br>${hab(0, p)}% habitable \u00b7 minerals ${p.c.map(Math.round).join('/')}`;
+  else if (kh == 1) s += `<br>looks ${habBand(hab(0, p))[0]} (not surveyed)`;
+  return s;
+}
 
 // ---------- Fleet tooltips ----------
 
@@ -971,20 +1049,41 @@ function setCentre(x, y) {
   const pts = {}; // active pointers
   let dr = null; // current drag
 
-  // While picking a destination, track the mouse so the map can show distance to the cursor.
+  // Track the mouse: the status line describes what's under it, and while Shift is held (or
+  // while picking a destination) the map previews the selected fleet's course to it.
   cv.addEventListener('pointermove', e => {
-    if (!G || !G.arm || e.pointerType != 'mouse') return;
+    if (!G || e.pointerType != 'mouse') return;
     const r = cv.getBoundingClientRect();
-    G.hover = { x: (e.clientX - r.left - G.ox) / G.sc, y: (e.clientY - r.top - G.oy) / G.sc };
-    if (!dr) draw();
+    G.mouse = { x: (e.clientX - r.left - G.ox) / G.sc, y: (e.clientY - r.top - G.oy) / G.sc };
+    G.shift = e.shiftKey;
+    updateStatus();
+    if (G.arm || G.shift) {
+      G.hover = G.mouse;
+      if (!dr) draw();
+    } else if (G.hover) {
+      G.hover = null;
+      if (!dr) draw();
+    }
   });
   cv.addEventListener('pointerleave', () => {
     hideTip();
-    if (G && G.hover) {
+    if (!G) return;
+    G.mouse = null;
+    updateStatus();
+    if (G.hover) {
       G.hover = null;
       draw();
     }
   });
+  // Pressing or releasing Shift with the mouse still: start or stop the preview straight away.
+  const shiftKey = e => {
+    if (e.key != 'Shift' || !G) return;
+    G.shift = e.type == 'keydown';
+    G.hover = G.shift && G.mouse ? G.mouse : G.arm ? G.hover : null;
+    draw();
+  };
+  addEventListener('keydown', shiftKey);
+  addEventListener('keyup', shiftKey);
 
   // Hovering a fleet marker shows a tooltip: whose fleets they are and, as far as you can see,
   // what's in them, one line per ship class.
@@ -994,7 +1093,11 @@ function setCentre(x, y) {
     const mx = e.clientX - r.left;
     const my = e.clientY - r.top;
     const hit = G.fl.filter(f => f._x != null && Math.hypot(f._x - mx, f._y - my) < 10);
-    if (!hit.length) return hideTip();
+    if (!hit.length) {
+      // A world under the cursor gets a hover card instead.
+      const p = G.pl.find(q => q._sx != null && Math.hypot(q._sx - mx, q._sy - my) < 8);
+      return p ? showTip(e.clientX, e.clientY, worldTip(p)) : hideTip();
+    }
     const group = G.fl.filter(f => f._x == hit[0]._x && f._y == hit[0]._y);
     showTip(e.clientX, e.clientY, group.map(fleetTip).join('<hr>'));
   });

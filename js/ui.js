@@ -175,89 +175,10 @@ const fleetButton = (f, extra = '') =>
 const bySize = list => list.sort(([, a], [, b]) => HULL_ORDER.indexOf(a.h) - HULL_ORDER.indexOf(b.h) || a.n.localeCompare(b.n));
 const activeDesigns = () => bySize(G.P[0].ds.map((d, i) => [i, d]).filter(([, d]) => !d.arch));
 
-// ---------- Planet tab: Info, Fleets, Production ----------
-
-function pPlanet() {
-  const p = G.pl[G.sel];
-  if (!p) return '<p class=mu>Tap a world on the map.</p>';
-  const own = p.o == 0;
-  const [cur, tabs] = subTabs('planet', own
-    ? [['info', 'Info'], ['fleets', 'Fleets'], ['prod', 'Production']]
-    : [['info', 'Info'], ['fleets', 'Fleets']]);
-  const body = { info: planetInfo, fleets: planetFleets, prod: planetProd }[cur](p);
-  return `<h3>${p.n}${worldTag(p)}</h3>` + tabs + body;
-}
+// ---------- World and fleet panel pieces (see panels.js for the panels themselves) ----------
 
 // "50 / 30 (20 idle)": how many there are against how many the population can run.
 const idleText = (n, room) => (n > room ? `${n} / ${room} <span class=bd>(${n - room} idle)</span>` : `${n} / ${room}`);
-
-function planetInfo(p) {
-  const h = hab(0, p);
-  const f = fl();
-  let s = '';
-
-  // Habitability and minerals, if known.
-  const kh = p.o == 0 ? 2 : (p.k && p.k.h) || 0;
-  if (kh == 2) {
-    s += `<p>Habitability for your race: <b style="color:var(${h ? '--ok' : '--bad'})">${h}%</b>. ` +
-      `Mineral concentrations (${MINERALS}): ${cf(p.c, 1, Math.round)}</p>`;
-  } else if (kh == 1) {
-    const [band, col] = habBand(h);
-    s += `<p>Scanned from a distance: looks <b style="color:var(${col})">${band}</b> for your race. ` +
-      `<span class=mu>Park a ship here for a turn (or use a ${SCN[SURVEY_SCANNER].n} scanner) for an exact survey and mineral readings.</span></p>`;
-  } else {
-    s += `<p class=mu>Habitability and minerals unknown. Scan it up close, or park a ship here for a turn to survey it.</p>`;
-  }
-
-  if (p.o == 0) {
-    // Next construction, then the world's economy.
-    const sim = qsim(p);
-    if (p.q.length) {
-      const z = sim[0];
-      const eta = z.pop ? '<span class=bd>waiting for colonists</span>' : z.t ? `in ${z.t} turn${z.t > 1 ? 's' : ''}` : '<span class=bd>stalled</span>';
-      s += `<p>Next construction: <b>${p.q[0].l}</b> ${eta}` +
-        `${p.q.length > 1 ? ` <span class=mu>(then ${p.q.length - 1} more)</span>` : ''} ` +
-        `<button data-a=sub data-k=planet data-v=prod>Production</button></p>`;
-    } else {
-      s += `<p><span class=bd>Production queue empty.</span> <button data-a=sub data-k=planet data-v=prod>Production</button></p>`;
-    }
-    const m = slots(p);
-    const D = defStr(G.P[0]);
-    s += statGrid([
-      ['Economy', [
-        ['Population', `${R0(p.pop)}k of ${cap(p)}k`],
-        ['Goods', `${res(p)} per turn`],
-        ['Factories', idleText(p.fac, m)],
-        ['Mines', idleText(p.mn, m)],
-        ['Stockpile', cf(p.s, 1, Math.floor)],
-      ]],
-      ['Defense', [
-        ['Defenses', `${p.def || 0} / ${defCap(p)} (${defTier(G.P[0]).n})`],
-        ['Their attack / armor', `${R0((p.def || 0) * D.atk)} / ${R0((p.def || 0) * D.hp)}`],
-        ['Scanner', `${SCN[p.sc || 1].n}, ${R0(psr(p))} ly`],
-        ['Identifies within', R0(psr(p) * scanShare(p)) + ' ly'],
-      ]],
-    ]);
-    if (p.plan && p.plan.on) s += '<p class=mu>A production plan keeps this queue topped up.</p>';
-  } else {
-    const k = p.k;
-    if (!k) s += '<p class=mu>Not scanned yet. Send a scout.</p>';
-    else {
-      const owner = k.o < 0 ? 'Unclaimed' : 'Held by ' + NAMEP[k.o];
-      const pop = k.o < 0 ? '' : k.pop != null ? `, pop ${k.approx ? 'about ' : ''}${k.pop}k` : ', pop unknown (need a closer or better scanner)';
-      s += `<p>${owner}${pop} <span class=mu>(seen turn ${k.t})</span></p>`;
-    }
-    s += intelList(G.pi[p.id]);
-  }
-
-  if (f) {
-    const d = R0(dist(f, p));
-    s += `<p class=mu>Selected fleet is ${d} ly away (${Math.ceil(d / fs(f).spd)} turns at its speed).</p>`;
-  }
-  const near = G.pl.filter(x => x != p).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, 4);
-  s += `<p class=mu>Nearest worlds: ${near.map(x => x.n + ' ' + R0(dist(x, p)) + ' ly').join(', ')}</p>`;
-  return s;
-}
 
 function planetFleets(p) {
   const here = G.fl.filter(x => x.at == p.id && (x.o == 0 || detFleet(x) > 0));
@@ -267,75 +188,6 @@ function planetFleets(p) {
     s += '<p>On the way:</p>' + coming.map(f => `<div>${fleetButton(f, `, ${Math.ceil(dist(f, p) / fs(f).spd)} turns`)}</div>`).join('');
   }
   return s;
-}
-
-function planetProd(p) {
-  const P = G.P[0];
-  const rf = refine(p);
-  const gain = mined(p);
-  const a = Math.floor(res(p) * (1 - P.pct / 100));
-  let s = statGrid([
-    ['This world', [
-      ['Population', `${R0(p.pop)}k of ${cap(p)}k`],
-      ['Goods for production', `<span class=r0>${a}</span> per turn` + (rf.goods >= 0.5 ? ` <span class=mu>(${R0(rf.goods)} refined)</span>` : '')],
-      ['Factories / mines', `${p.fac} / ${p.mn} <span class=mu>(room for ${slots(p)} each)</span>` + (p.fac > slots(p) || p.mn > slots(p) ? ' <span class=bd>some idle</span>' : '')],
-      ['Defenses', `${p.def || 0} <span class=mu>(room for ${defCap(p)})</span>`],
-    ]],
-    ['Mineral stockpile', RES.slice(1).map((n, k) => [n, `<span class=r${k + 1}>${Math.floor(p.s[k])}</span> <span class=mu>(+${(gain[k] - rf.take[k]).toFixed(1)}/turn)</span>`])],
-  ]);
-  s += `<p class=mu>${KEY}. Goods come from population and factories each turn; factories also refine minerals above ${REFINE_RESERVE} of a kind into goods. Minerals come from this world's stockpile. Goods the queue can't use go to research.${p.spare >= 1 ? ` <b>Last turn ${Math.floor(p.spare)} went to research.</b>` : ''}</p>`;
-
-  const sim = qsim(p);
-  const NM = RES_SHORT;
-  const queue =
-    p.q
-      .map((it, i) => {
-        const z = sim[i];
-        const waiting = z.lim.map((v, k) => (v ? NM[k] : '')).filter(Boolean);
-        // Minerals this item still needs but this world isn't mining at all.
-        const dead = [1, 2, 3].filter(k => z.lim[k] && p.mn * p.c[k - 1] < 0.01);
-        const shipIcon = it.t == 'ship' ? icon(P.ds[it.d], 3) + ' ' : '';
-        const eta = z.t
-          ? `<span class=mu>Done in ${z.t} turn${z.t > 1 ? 's' : ''}</span>`
-          : '<span class=bd>Stalled at current rates</span>';
-        const waitText = waiting.length ? ` <span class=mu>(waiting on ${waiting.join(', ')})</span>` : '';
-        const deadText = dead.length
-          ? ` <span class=bd>Will run out of ${dead.map(k => NM[k]).join(', ')}: no mining income</span>`
-          : '';
-        const popText = z.pop
-          ? ` <span class=bd>Needs ${ds(P, P.ds[it.d]).col}k colonists; this world must keep ${MIN_POP_LEFT}k</span>`
-          : '';
-        return (
-          `<div class=row><span>${shipIcon}${it.l}: ${cf(it.rem)}<br>${eta}${waitText}${deadText}${popText}</span>` +
-          `<span><button data-a=qt data-v=${i}>Priority</button>` +
-          `<button data-a=qu data-v=${i}>Up</button><button data-a=qd data-v=${i}>Down</button>` +
-          `<button data-a=dq data-v=${i}>Remove</button></span></div>`
-        );
-      })
-      .join('') || '<p class=bd>Empty. Add something with the buttons.</p>';
-
-  // Add buttons in their own column, so they stay put as the queue grows.
-  let add =
-    (G.notice ? `<p class="bd notice" role=alert>${G.notice}</p>` : '') +
-    `<p class=mu>Command points: <b>${cpUsed(0)} / ${cpCap(0)}</b></p>` +
-    '<button data-a=aq data-v=fac>+ Factory</button><button data-a=aq data-v=mine>+ Mine</button>' +
-    `<button data-a=aq data-v=def>+ Defense (${defTier(P).n}) ${cf(DEF_COST)}</button>` +
-    activeDesigns()
-      .map(([i, d]) => {
-        const cp = shipCP(P, d);
-        return `<button data-a=aq data-v=ship data-i=${i}>${icon(d, 2.5)} + ${d.n} <span class=mu>${cp ? cp + ' CP' : ''}</span></button>`;
-      })
-      .join('') +
-    '<p class=mu>Change scanner:</p>';
-  for (let l = 1; l < SCN.length; l++) {
-    if (l == (p.sc || 1)) continue;
-    const S = SCN[l];
-    add += ok(P, { s: S.req || 0 })
-      ? `<button data-a=aq data-v=scan data-i=${l}>${S.n} (${S.r} ly) ${cf(S.c)}</button>`
-      : `<button disabled>${S.n}: needs Scanners ${S.req}</button>`;
-  }
-  const clear = p.q.length ? '<p><button data-a=qclear>Clear queue</button></p>' : '';
-  return s + `<div class=prod><div class=pq>${queue}${clear}</div><div class=padd>${add}</div></div>` + planEditor(p);
 }
 
 // The production plan for your world p: what its queue is topped up with automatically.
@@ -359,88 +211,6 @@ function planEditor(p) {
   return s;
 }
 
-// ---------- Fleets tab ----------
-
-// Selected fleet (details and orders) at the top, then your other fleets, nearest to the
-// selected world first.
-function pFleet() {
-  const f = G.fl.find(f => f.id == G.fsel);
-  const ref = G.pl[G.sel];
-  const others = G.fl.filter(g => g.o == 0 && g != f);
-  if (ref) others.sort((a, b) => dist(a, ref) - dist(b, ref));
-  // Fleets in the same place as the selected one are highlighted (and listed first).
-  const withF = g => f && (f.at != null ? g.at == f.at : g.at == null && dist(g, f) <= SAME_PLACE);
-  others.sort((a, b) => withF(b) - withF(a));
-  const list = others.length
-    ? `<h3>${f ? 'Other fleets' : 'Your fleets'}${ref ? ` <span class=mu style="font-size:14px">(nearest ${ref.n} first)</span>` : ''}</h3>` +
-      others
-        .map(g => {
-          const tags = (g.auto != null ? ' [auto-scout]' : '') + (g.ac ? ' [auto-colonize]' : '') + (g.ic ? ' [intercept]' : '') + (g.scrap ? ' [scrapping]' : '');
-          const d = ref ? ` <span class=mu>${R0(dist(g, ref))} ly</span>` : '';
-          const here = withF(g) ? ' class=here' : '';
-          return `<div><button data-a=fs data-v=${g.id}${here}>${withF(g) ? '<b>Here:</b> ' : ''}${fname(g)}: ${where(g)}, ${desc(g)}${tags}</button>${d}</div>`;
-        })
-        .join('')
-    : f ? '' : '<p class=mu>No fleets.</p>';
-  if (!f) return '<p class=mu>Tap a fleet on the map, or pick one below.</p>' + list;
-  return fleetDetail(f) + list;
-}
-
-function fleetDetail(f) {
-  const own = f.o == 0;
-  const t = fs(f);
-  const P = G.P[f.o];
-  const full = own || detFleet(f) == 2;
-
-  let s = own
-    ? `<p><input type=text id=fn value="${fname(f)}" maxlength=24 aria-label="Fleet name"> ${whereLinks(f)}`
-    : `<h3>${NAMEP[f.o]} fleet</h3><p>${whereLinks(f)}`;
-  if (own && moving(f)) {
-    const d = R0(dist(f, target(f)));
-    s += `: ${d} ly, ${Math.ceil(d / t.spd)} turns`;
-  }
-  s += '</p>';
-  if (!own) s += `<p class=mu>${spottedText(f)}</p>`;
-  if (!full) {
-    const why = t.noise ? 'Its jammers scramble your scans: get closer to identify it.' : 'Bring a scanner closer to identify them.';
-    return s + `<p>${shipCountText(f)}. Ship types unknown. <span class=mu>${why}</span></p>` + intelList(G.fi[f.id]);
-  }
-  if (!own) s += intelList(G.fi[f.id]);
-
-  // Orders first, so they're always in view; then ships and stats in sub-tabs.
-  if (own) s += fleetOrders(f, t);
-  const [cur, tabs] = subTabs('fleet', [['ships', 'Ships'], ['stats', 'Stats']]);
-  s += tabs;
-  if (cur == 'stats') return s + statGrid(shipStats(t, P, f));
-
-  // Ships: one row per design. Your idle fleets get split/scrap controls and merge buttons.
-  const canSplit = own && !moving(f);
-  s += Object.entries(f.sh)
-    .filter(e => e[1] > 0)
-    .map(([d, n]) => {
-      const u = ds(P, P.ds[d]);
-      const pick = canSplit
-        ? `<label class=mu>select <input type=number class=spl data-d=${d} min=0 max=${n} value=0 style="width:3.5em"> of ${n}</label>`
-        : '';
-      const dmg = dmgOf(f, d) / (u.hp * n);
-      return (
-        `<div class=row><span>${icon(P.ds[d], 3, P)} ${n}x ${P.ds[d].n} ` +
-        `<span class=mu>speed ${u.spd}, attack ${R0(u.atk)}, armor ${R0(u.hp)}</span>` +
-        `${dmg > 0.005 ? ` <span class=bd>${R0(dmg * 100)}% damaged</span>` : ''}</span>${pick}</div>`
-      );
-    })
-    .join('');
-  if (canSplit) {
-    s += '<p><button data-a=split>Split selected into a new fleet</button><button data-a=scrapsel>Scrap selected</button></p>';
-    const mates = G.fl.filter(g => g.o == 0 && g != f && samePlace(f, g));
-    if (mates.length) {
-      s += '<p class=mu>Merge into this fleet:</p><p>' +
-        mates.map(g => `<button data-a=merge data-v=${g.id}>${fname(g)} (${desc(g)})</button>`).join('') + '</p>';
-    }
-  }
-  return s;
-}
-
 // Order buttons for your fleet f (t = its stats).
 function fleetOrders(f, t) {
   let s = '';
@@ -450,10 +220,12 @@ function fleetOrders(f, t) {
   }
 
   // Colony fleets: what you know about the destination.
-  if (t.col && f.dest != null) s += `<p>Destination ${G.pl[f.dest].n}: ${colonyInfo(G.pl[f.dest])}.</p>`;
+  if (t.col && f.dest != null) s += `<p>Destination ${wlink(G.pl[f.dest])}: ${colonyInfo(G.pl[f.dest])}.</p>`;
 
-  const armHint = 'Tap a world or empty space' + (t.col ? ' (labels: habitability/turns)' : ' (labels: ly/turns)');
-  s += `<p><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? armHint : 'Set destination'}</button>`;
+  // Moving: right-click the map (hold Shift to preview). Touch screens get a button instead.
+  s += '<p class="hint mu">Right-click the map to move here · hold <kbd>Shift</kbd> to preview the course</p>';
+  const armHint = 'Tap a world or empty space';
+  s += `<p><button data-a=arm class="touch-only ${G.arm ? 'on' : ''}">${G.arm ? armHint : 'Set destination'}</button>`;
   if (moving(f)) s += '<button data-a=stop>Stop</button>';
   if (t.col) {
     s += f.ac
@@ -736,17 +508,33 @@ const EVK = {
 const EO = Object.keys(EVK);
 const shown = k => G.repShow[k] !== false;
 
-// Events that pass the report filters, sorted by kind, with View world / View fleet buttons.
+// Turn world and fleet names in a message into links (only in its text, not inside its tags).
+// World links select the world; fleet links select one of your fleets that still exists.
+function linkify(html) {
+  const names = [
+    ...G.pl.map(p => [p.n, wlink(p)]),
+    ...G.fl.filter(f => f.o == 0).map(f => [fname(f), `<a href="#" class=wl data-a=fs data-v=${f.id} title="Select this fleet">${esc(fname(f))}</a>`]),
+  ].sort((a, b) => b[0].length - a[0].length);
+  if (!names.length) return html;
+  const re = new RegExp('\\b(' + names.map(([n]) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'g');
+  const map = new Map(names);
+  return html
+    .split(/(<[^>]+>)/)
+    .map((part, i) => (i % 2 ? part : part.replace(re, m => map.get(m) || m)))
+    .join('');
+}
+
+// Events that pass the report filters, sorted by kind. Names in them are links; a battle gets
+// a Battle summary button, and queue warnings an Open queue button.
 const evList = ev =>
   ev
     .filter(e => shown(e.k))
     .sort((a, b) => EO.indexOf(a.k) - EO.indexOf(b.k))
     .map(
       e =>
-        `<div class="ev${e.k == 'alert' ? ' alert' : ''}" style="border-left:3px solid var(${EVK[e.k][1]});padding-left:8px;margin:6px 0">${e.k == 'alert' ? '⚠ ' : ''}${e.t}` +
+        `<div class="ev${e.k == 'alert' ? ' alert' : ''}" style="border-left:3px solid var(${EVK[e.k][1]});padding-left:8px;margin:6px 0">${e.k == 'alert' ? '⚠ ' : ''}${linkify(e.t)}` +
         `${e.bid != null && G.bat.some(b => b.id == e.bid) ? ` <button data-a=bat data-v=${e.bid}>Battle summary</button>` : ''}` +
-        `${e.pid != null ? (e.go == 'prod' ? ` <button data-a=open data-v=planet:prod data-i=${e.pid}>Open queue</button>` : ` <button data-a=goto data-v=${e.pid}>View world</button>`) : ''}` +
-        `${e.fid != null && G.fl.some(f => f.id == e.fid) ? ` <button data-a=fs data-v=${e.fid}>View fleet</button>` : ''}</div>`
+        `${e.pid != null && e.go == 'prod' ? ` <button data-a=open data-v=planet:prod data-i=${e.pid}>Open queue</button>` : ''}</div>`
     )
     .join('');
 
@@ -840,107 +628,6 @@ function battleSummary(b) {
   return s + '<p><button data-a=batx class=on>Close</button></p></div>';
 }
 
-// ---------- Panels ----------
-// The map fills the window; these panels float over it. Each panel is a function that returns
-// its HTML (an empty string hides it). render() fills every element listed in PANELS, then
-// the detail panel. Where each panel sits is set in style.css, so the layout can change there.
-
-// Screens shown in the detail panel: id, rail label, title, and the function that draws it.
-const SCREENS = [
-  ['rep', 'Report', 'Turn report', () => pRep(), 'top'], // opened from the top bar, not the rail
-  ['planet', 'World', 'World', () => pPlanet()],
-  ['fleet', 'Fleets', 'Fleets', () => pFleet()],
-  ['emp', 'Empire', 'Empire', () => pEmp()],
-  ['design', 'Designs', 'Ship designs', () => pDesign()],
-  ['res', 'Research', 'Research', () => pRes()],
-  ['log', 'Log', 'Log', () => pLog()],
-];
-const screen = id => SCREENS.find(s => s[0] == id) || SCREENS[0];
-const detailOpen = () => G.dOpen !== false;
-
-// Turn controls (top left): turn number, alerts, game menu and End turn.
-function topBar() {
-  const latest = G.reps[0];
-  const alerts = latest ? latest.ev.filter(e => e.k == 'alert' || e.k == 'warn').length : 0;
-  return (
-    `<b class=turn>Turn ${G.turn}</b>` +
-    // The Report button turns red with a warning symbol and count when there are alerts or
-    // warnings this turn. It has a fixed width, so the Game and End turn buttons never move.
-    `<button data-a=scr data-v=rep class="report ${alerts ? 'alerts' : ''}" title="${alerts ? alerts + ' alerts and warnings this turn' : 'Turn report'} (R)">` +
-    `${alerts ? `\u26a0 Report ${alerts}` : 'Report'}</button>` +
-    '<button data-a=menu title="Save, load or start a new game">Game</button><button data-a=end class="on endturn" title="End turn (Space)">End turn</button>'
-  );
-}
-
-// Empire summary (bottom left): worlds, goods, minerals, command points and research.
-function statsPanel() {
-  const P = G.P[0];
-  const own = G.pl.filter(p => p.o == 0);
-  const minerals = [0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0));
-  const st = researchStats(P);
-  const pts = st.perTurn * researchShare(P)[P.fld];
-  const need = rc(P.t[P.fld]);
-  const left = pts ? Math.ceil((need - P.rp[P.fld]) / pts) : null;
-  const bar = f => `<div class=bar><i style="width:${Math.min(100, Math.round(f * 100))}%"></i></div>`;
-  const cell = (label, value, title, extra = '') => `<div title="${title}"><span>${label}</span>${value}${extra}</div>`;
-  return (
-    '<div class=stat-grid>' +
-    cell('Worlds', `${own.length} <span class=mu>/ ${WIN}</span>`, 'Worlds you hold / worlds needed to win') +
-    cell('Goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'Goods made per turn') +
-    cell('Minerals', cf(minerals, 1, Math.floor), `Minerals stockpiled (${MINERALS})`) +
-    cell('Command', `${cpUsed(0)} <span class=mu>/ ${cpCap(0)}</span>`, 'Command points used / limit', bar(cpUsed(0) / cpCap(0))) +
-    cell(`${FLD[P.fld]} ${P.t[P.fld] + 1}`, left != null ? turnsText(left) : 'no research', 'Research focus: next level', bar(P.rp[P.fld] / need)) +
-    '</div>'
-  );
-}
-
-// Left rail: map tools, then one button per screen (opens it in the detail panel, or hides
-// the panel if that screen is already showing).
-function railPanel() {
-  const tool = (a, l, t) => `<button data-a=${a} title="${t}">${l}</button>`;
-  return (
-    tool('zi', '+', 'Zoom in') +
-    tool('zo', '−', 'Zoom out') +
-    tool('zf', 'Fit', 'Show the whole galaxy') +
-    tool('zc', 'Centre', 'Centre on the selection (F)') +
-    `<button data-a=lyo class="${G.lyo ? 'on' : ''}" title="Map layers">Layers</button>` +
-    '<hr>' +
-    SCREENS.filter(s => s[4] != 'top')
-      .map(([k, l, t]) => `<button data-a=scr data-v=${k} title="${t}" class="${G.tab == k && detailOpen() ? 'on' : ''}">${l}</button>`)
-      .join('')
-  );
-}
-
-// Map layer toggles (shown when the Layers button is on).
-function layerMenu() {
-  if (!G.lyo) return '';
-  const layers = [
-    ['scan', 'Scanner ranges'],
-    ['fleets', 'Fleets'],
-    ['routes', 'Routes'],
-    ['labels', 'Names'],
-    ['hab', 'Habitability colours'],
-    ['terr', 'Territory borders'],
-  ];
-  return layers
-    .map(([k, l]) => `<label style='display:block'><input type=checkbox data-a=ly data-v=${k} ${G.ly[k] ? 'checked' : ''}> ${l}</label>`)
-    .join('');
-}
-
-// Selection card: the world or fleet you last picked, with its key facts and actions.
-function selCard() {
-  const f = G.focus == 'fleet' && G.fl.find(x => x.id == G.fsel && (x.o == 0 || detFleet(x) > 0));
-  if (f) return fleetCard(f);
-  const p = G.focus != 'none' && G.pl[G.sel];
-  return p ? worldCard(p) : '';
-}
-
-// "Deep-space scanner: detect 244 ly, identify 107 ly (ideal)" for the selection card. Ideal
-// means against an uncloaked, unjammed fleet: stealth shrinks both, jamming shrinks identify.
-const scanLine = (what, range, share) =>
-  `<p class=mu title="Against an uncloaked, unjammed fleet. Stealth shrinks both ranges; jamming shrinks identify.">${what}: ` +
-  `detect <b class=detect>${R0(range)} ly</b>, identify <b class=identify>${R0(range * share)} ly</b> (ideal)</p>`;
-
 // "Battle here this turn: Victory [Battle summary]" lines for the selection card.
 function battleLinks(list) {
   return list
@@ -957,106 +644,34 @@ function battleLinks(list) {
     .join('');
 }
 
-const closeBtn = '<button data-a=selx title="Close" style="margin-left:auto;padding:0 8px">×</button>';
-
-function worldCard(p) {
-  const k = p.k;
-  const owner = p.o == 0 ? 0 : k && k.o >= 0 ? k.o : -1;
-  const colour = owner >= 0 ? `var(${COL[owner]})` : 'var(--un)';
-  let s = `<div class=card-head><span class=dot style="background:${colour}"></span><b>${p.n}</b>${worldTag(p)}${closeBtn}</div>`;
-  s += battleLinks(G.bat.filter(b => b.t == G.turn && b.planet == p.id));
-  if (p.o == 0) {
-    s +=
-      '<div class=card-stats>' +
-      `<div><span>Population</span>${R0(p.pop)}k / ${cap(p)}k</div>` +
-      `<div><span>Goods</span><b class=r0 style="font-weight:400">${res(p)}</b></div>` +
-      `<div><span>Fac / mine / def</span>${p.fac} / ${p.mn} / ${p.def || 0}</div>` +
-      '</div>' +
-      `<p class=mu>${p.q.length ? 'Building ' + p.q[0].l + (p.q.length > 1 ? ` (+${p.q.length - 1} more)` : '') : '<span class=bd>Queue empty</span>'}${p.plan && p.plan.on ? ' · auto-build' : ''}</p>` +
-      scanLine(SCN[p.sc || 1].n + ' scanner', psr(p), scanShare(p));
-  } else {
-    const who = owner > 0 ? `<span style="color:var(${COL[owner]})">${NAMEP[owner]}</span>` : k ? 'Unclaimed' : 'Not scanned yet';
-    const pop = owner > 0 && k.pop != null ? ` · pop ${k.approx ? 'about ' : ''}${k.pop}k` : '';
-    s += `<p>${who}${pop}</p>${k ? `<p>${colonyInfo(p)}</p>` : ''}`;
-  }
-  const here = G.fl.filter(x => x.at == p.id && !moving(x) && (x.o == 0 || detFleet(x) > 0));
-  if (here.length) s += '<p class=mu style="margin-top:6px">Fleets here:</p>' + here.slice(0, 4).map(x => `<div>${fleetButton(x)}</div>`).join('');
-  s += '<p>' + `<button data-a=open data-v=planet:info>Details</button>`;
-  if (p.o == 0) s += `<button data-a=open data-v=planet:prod title="Production (P)">Production</button>`;
-  return s + '</p>';
-}
-
-function fleetCard(f) {
-  const own = f.o == 0;
-  const t = fs(f);
-  const full = own || detFleet(f) == 2;
-  let s =
-    `<div class=card-head><span style="color:var(${COL[f.o]})">▲</span><b>${own ? fleetNameLinks(f) : NAMEP[f.o] + ' fleet'}</b>${closeBtn}</div>` +
-    `<p class=mu>${whereLinks(f)}${own && moving(f) ? ` · ${Math.ceil(dist(f, target(f)) / t.spd)} turns` : ''}</p>` +
-    `<p>${full ? desc(f) : shipCountText(f)}</p>` +
-    (own ? battleLinks(G.bat.filter(b => b.t == G.turn && b.sides.some(x => x.o == 0 && x.fids.includes(f.id)))) : '');
-  if (full) {
-    s +=
-      '<div class=card-stats>' +
-      `<div><span>Speed</span>${t.spd} ly</div><div><span>Attack</span>${R0(t.atk)}</div>` +
-      `<div><span>Armor</span>${R0(t.hp)}${t.hpMax > t.hp + 0.5 ? ' <span class=bd>dmg</span>' : ''}</div></div>`;
-  }
-  if (own) s += scanLine(`Scanners (${f.scan})`, fleetScan(f), detailShare(G.P[0]));
-  if (own) s += `<p><button data-a=open data-v=fleet:ships>Orders</button><button data-a=arm class="${G.arm ? 'on' : ''}">${G.arm ? 'Tap the map' : 'Set destination'}</button></p>`;
-  else s += `<p class=mu>${spottedText(f)}</p><p><button data-a=open data-v=fleet:ships>Details</button></p>`;
-  return s;
-}
-
-// Report toast: a one-line summary of the latest turn report until you've looked at it.
-function reportToast() {
-  const r = G.reps[0];
-  if (!r || G.toastSeen == r.t || (G.tab == 'rep' && detailOpen())) return '';
-  const ev = r.ev.filter(e => shown(e.k)).sort((a, b) => EO.indexOf(a.k) - EO.indexOf(b.k));
-  const first = ev[0] ? ev[0].t.replace(/<[^>]+>/g, '') : 'Nothing to report.';
-  const short = first.length > 90 ? first.slice(0, 88) + '…' : first;
-  return (
-    `<div data-a=scr data-v=rep title="Open the report"><b>Turn ${r.t} report</b> <span class=mu>· ${ev.length} item${ev.length == 1 ? '' : 's'}</span>` +
-    `<br><span class=mu>${short}</span></div>`
-  );
-}
-
-const PANELS = { top: topBar, stats: statsPanel, rail: railPanel, lyr: layerMenu, sel: selCard, toast: reportToast };
-
-// The detail panel: the current screen, with a header to hide or show it.
-function renderDetail() {
-  const [id, , title, fn] = screen(G.tab);
-  const open = detailOpen();
-  $('#detail').classList.toggle('closed', !open);
-  $('#dhead').innerHTML = `<b>${title}</b><button data-a=dcol title="${open ? 'Hide' : 'Show'} this panel">${open ? '▾ Hide' : '▴ Show'}</button>`;
-  $('#body').innerHTML = open ? fn() : '';
-  if (id == 'rep' && open && G.reps[0]) G.toastSeen = G.reps[0].t;
-  // Start each screen (and each new report) scrolled to the top so nothing is missed.
-  if (G.tab != G.shownTab || G.scrollTop) $('#body').scrollTop = 0;
-  if (G.tab != G.shownTab) G.dOpen = true;
-  G.shownTab = G.tab;
-  G.scrollTop = false;
-}
-
 // Feedback after a click: briefly flash the button that was pressed (found again by its data
-// attributes, since the panels were redrawn) and any item just added to a production queue.
+// attributes, since the panels were redrawn). Newly queued items flash via G.flashRow.
 function flashFeedback() {
   const f = G.flash;
   G.flash = null;
-  if (f) {
-    const sel = `[data-a="${f.a}"]` + (f.v != null ? `[data-v="${CSS.escape(f.v)}"]` : '') + (f.i != null ? `[data-i="${CSS.escape(f.i)}"]` : '');
-    document.querySelectorAll(sel).forEach(el => el.classList.add(f.deny ? 'flash-deny' : 'flash'));
-  }
-  if (G.flashRow != null) {
-    const rows = document.querySelectorAll('.pq .row');
-    if (rows[G.flashRow]) rows[G.flashRow].classList.add('flash-row');
-    G.flashRow = null;
-  }
+  G.flashRow = null;
+  if (!f) return;
+  const sel = `[data-a="${f.a}"]` + (f.v != null ? `[data-v="${CSS.escape(f.v)}"]` : '') + (f.i != null ? `[data-i="${CSS.escape(f.i)}"]` : '');
+  document.querySelectorAll(sel).forEach(el => el.classList.add(f.deny ? 'flash-deny' : 'flash'));
 }
 
+// Redraw everything: the outliner, map toolbar, layers, right panel and status line (see
+// panels.js), the map, and any overlay. Scroll positions are kept while you stay on the same
+// view, and reset when it changes.
 function render() {
-  if (G.tab != G.shownTab) G.dOpen = true; // switching screens shows the panel
-  renderDetail();
-  for (const id in PANELS) $('#' + id).innerHTML = PANELS[id]();
+  const keep = id => ($(id) ? $(id).scrollTop : 0);
+  const rScroll = keep('#rbody');
+  const lScroll = keep('.ol-lists');
+  const key = [G.drawer || '', G.focus, G.focus == 'fleet' ? G.fsel : G.sel, JSON.stringify(G.ctab || {}), G.drawer ? JSON.stringify(G.sub) : ''].join('|');
+  $('#left').innerHTML = outliner();
+  $('#tools').innerHTML = toolsPanel();
+  $('#lyr').innerHTML = layerMenu();
+  $('#right').innerHTML = rightPanel();
+  updateStatus();
+  if ($('.ol-lists')) $('.ol-lists').scrollTop = lScroll;
+  if ($('#rbody')) $('#rbody').scrollTop = key == G.rkey && !G.scrollTop ? rScroll : 0;
+  G.rkey = key;
+  G.scrollTop = false;
   draw();
   flashFeedback();
 
@@ -1084,7 +699,9 @@ const SHORTCUTS = [
   ['Tab / Shift+Tab', 'Select your next / previous idle fleet'],
   ['F', 'Centre the map on your selection'],
   ['P', 'Open the selected world\u2019s production queue'],
-  ['R', 'Open or hide the turn report'],
+  ['R T D E L', 'Open or close Report, Research, Designs, Empire, Log'],
+  ['Ctrl+1\u20139', 'Give the selected fleet a number key (1\u20139 selects it, twice centres)'],
+  ['Right-click', 'Send the selected fleet there (Shift: preview the course)'],
   ['Esc', 'Cancel, close, or deselect'],
 ];
 const shortcutList = () =>
@@ -1131,6 +748,7 @@ function updateDesign(P, i, name, h, s) {
 // Every element with a data-a attribute is handled here; data-v / data-i / data-k carry values.
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
+  hideMenu();
   if (!b) return;
   if (b.tagName == 'A') e.preventDefault();
   const a = b.dataset.a;
@@ -1168,39 +786,40 @@ document.addEventListener('click', e => {
     return c;
   };
 
-  if (a == 'tab') {
-    G.tab = v;
+  // Selecting something on the map, in the outliner or via a link closes any open drawer.
+  const pickWorld = id => Object.assign(G, { sel: id, focus: 'planet', drawer: null, arm: false });
+  const pickFleet = id => Object.assign(G, { fsel: id, focus: 'fleet', drawer: null, arm: false });
+  ctab('planet');
+
+  if (a == 'end') return endTurn();
+  else if (a == 'drawer' || a == 'scr') {
+    toggleDrawer(v);
     G.arm = false;
-  } else if (a == 'end') return endTurn();
-  else if (a == 'scr') {
-    // Rail buttons: open a screen, or hide the panel if it's already showing.
-    if (G.tab == v && detailOpen()) G.dOpen = false;
-    else {
-      G.tab = v;
-      G.dOpen = true;
-    }
-    G.arm = false;
-  } else if (a == 'dcol') G.dOpen = !detailOpen();
-  else if (a == 'open') {
-    // Open a screen and sub-tab, e.g. "planet:prod" (data-i, if given, selects that world first).
-    if (b.dataset.i != null) {
-      G.sel = +b.dataset.i;
-      G.focus = 'planet';
-    }
-    const [tab, sub] = v.split(':');
-    G.tab = tab;
-    if (sub) G.sub[tab] = sub;
-    G.dOpen = true;
+  } else if (a == 'ctab') {
+    G.ctab[b.dataset.k] = v;
+    G.scrollTop = true;
+  } else if (a == 'olw') pickWorld(+v);
+  else if (a == 'olf') pickFleet(+v);
+  else if (a == 'wprod') {
+    pickWorld(+v);
+    G.ctab.planet = 'prod';
+  } else if (a == 'wcentre') {
+    const w = G.pl[+v];
+    Object.assign(G, { cx: w.x, cy: w.y, z: Math.max(G.z || 1, 2.5) });
+  } else if (a == 'fav') {
+    P.ds[+v].fav = !P.ds[+v].fav;
+  } else if (a == 'open') {
+    // Open a world or fleet tab, e.g. "planet:prod" (data-i, if given, selects that world first).
+    const [kind, sub] = v.split(':');
+    if (kind == 'planet') pickWorld(b.dataset.i != null ? +b.dataset.i : G.sel);
+    else pickFleet(G.fsel);
+    if (sub) G.ctab[kind] = { info: 'over', ships: 'orders' }[sub] || sub;
     G.scrollTop = true;
   } else if (a == 'selx') G.focus = 'none';
   else if (a == 'wsel') {
     // World link: select it, centre the map on it, and close the battle summary if it's open.
     const w = G.pl[+v];
-    G.sel = w.id;
-    G.focus = 'planet';
-    G.bview = null;
-    G.cx = w.x;
-    G.cy = w.y;
+    Object.assign(G, { sel: w.id, focus: 'planet', bview: null, drawer: null, cx: w.x, cy: w.y });
   }
   else if (a == 'sub') {
     G.sub[b.dataset.k] = v;
@@ -1210,17 +829,22 @@ document.addEventListener('click', e => {
     const n = t => p.q.filter(i => i.t == t).length;
     const limit = t => (t == 'def' ? defCap(p) : slots(p));
     const full = t => (t == 'fac' ? p.fac : t == 'mine' ? p.mn : p.def || 0) + n(t) >= limit(t);
-    if (['fac', 'mine', 'def'].includes(v) && full(v)) {
-      // Say why nothing was added, next to the buttons (and flash the button red).
+    // Shift-click adds 5 (as many as fit).
+    const want = e.shiftKey && v != 'scan' ? 5 : 1;
+    let added = 0;
+    while (added < want && !(['fac', 'mine', 'def'].includes(v) && full(v))) {
+      q(p, v, +b.dataset.i);
+      added++;
+    }
+    if (added) G.flashRow = p.q.length - 1; // highlight the newest queue item
+    if (added < want) {
+      // Say why nothing (more) was added, under the queue (and flash the button red).
       G.notice =
         v == 'def'
           ? `${p.n} can't man any more defenses yet (limit ${defCap(p)}: 1 per ${DEF_PER_POP}k people and 1 per ${DEF_PER_FAC} working factories).`
           : `Not enough people on ${p.n} to run more ${v == 'fac' ? 'factories' : 'mines'} (room for ${slots(p)}, counting what's queued).`;
       log(G.notice);
-      G.deny = true;
-    } else {
-      q(p, v, +b.dataset.i);
-      G.flashRow = p.q.length - 1; // highlight the new queue item
+      if (!added) G.deny = true;
     }
   } else if (a == 'dq') p.q.splice(+v, 1);
   else if (a == 'qclear') p.q = [];
@@ -1249,19 +873,9 @@ document.addEventListener('click', e => {
   else if (a == 'rf') G.repShow[v] = !shown(v);
   else if (a == 'ac') {
     if (f) f.ac = !f.ac;
-  } else if (a == 'fs') {
-    G.fsel = +v;
-    G.focus = 'fleet';
-    G.arm = false;
-    G.tab = 'fleet';
-  } else if (a == 'pl') {
-    G.sel = +v;
-    G.focus = 'planet';
-    G.tab = 'planet';
-  } else if (a == 'goto') {
-    G.sel = +v;
-    G.focus = 'planet';
-    G.tab = 'planet';
+  } else if (a == 'fs') pickFleet(+v);
+  else if (a == 'pl' || a == 'goto') {
+    pickWorld(+v);
   } else if (a == 'arm') {
     G.arm = !G.arm;
     G.hover = null;
@@ -1436,17 +1050,20 @@ addEventListener('resize', () => {
 });
 
 // Keyboard shortcuts (ignored while typing in a text box):
-//   Space  end turn
-//   Tab    select the next idle fleet (Shift+Tab: previous) and centre the map on it
-//   F      centre the map on the selection
-//   P      open the selected world's production queue
-//   R      open the turn report (or hide it if it's showing)
-//   Esc    cancel picking a destination, close the battle summary or game menu, or deselect
+//   Space        end turn
+//   Tab          select the next idle fleet (Shift+Tab: previous) and centre the map on it
+//   F            centre the map on the selection
+//   P            the selected world's production queue
+//   R T D E L    open or close a drawer: Report, Research (Tech), Designs, Empire, Log
+//   Ctrl+1..9    give the selected fleet that number; 1..9 selects it, twice centres on it
+//   Esc          cancel picking a destination, close a drawer, summary or menu, or deselect
 // While a start screen, the game menu or a battle summary is showing, only Esc works.
 addEventListener('keydown', e => {
-  if (!G || e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (!G || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const k = e.key.length == 1 ? e.key.toLowerCase() : e.key;
   const overlay = $('#ov').style.display == 'block' || G.bview != null;
+  if (k == 'Shift') return; // (the map watches Shift for its course preview)
+  hideMenu();
   if (k == 'Escape') {
     if (G.bview != null) G.bview = null;
     else if (G.menu) G.menu = false;
@@ -1454,10 +1071,27 @@ addEventListener('keydown', e => {
     else if (G.arm) {
       G.arm = false;
       G.hover = null;
-    } else G.focus = 'none';
+    } else if (G.drawer) G.drawer = null;
+    else G.focus = 'none';
     return render();
   }
   if (overlay || G.over) return;
+  // Fleet number groups.
+  if (/^[1-9]$/.test(k)) {
+    G.groups = G.groups || {};
+    if (e.ctrlKey) {
+      if (G.focus == 'fleet' && G.fl.some(f => f.id == G.fsel && f.o == 0)) G.groups[k] = G.fsel;
+      return render();
+    }
+    const f = G.fl.find(x => x.id == G.groups[k]);
+    if (!f) return;
+    const again = G.focus == 'fleet' && G.fsel == f.id && Date.now() - (G.lastGroupKey || 0) < 500;
+    G.lastGroupKey = Date.now();
+    Object.assign(G, { fsel: f.id, focus: 'fleet', drawer: null });
+    if (again) Object.assign(G, { cx: f.x, cy: f.y });
+    return render();
+  }
+  if (e.ctrlKey) return;
   if (k == ' ') {
     e.preventDefault(); // don't also press whichever button has focus
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -1469,8 +1103,7 @@ addEventListener('keydown', e => {
     if (!idle.length) return;
     const i = idle.findIndex(f => f.id == G.fsel && G.focus == 'fleet');
     const f = idle[(i + (e.shiftKey ? -1 : 1) + idle.length) % idle.length] || idle[0];
-    Object.assign(G, { fsel: f.id, focus: 'fleet', cx: f.x, cy: f.y });
-    if (G.tab == 'planet') G.tab = 'fleet';
+    Object.assign(G, { fsel: f.id, focus: 'fleet', cx: f.x, cy: f.y, drawer: null });
     return render();
   }
   if (k == 'f') {
@@ -1484,13 +1117,14 @@ addEventListener('keydown', e => {
     const f = G.focus == 'fleet' && G.fl.find(g => g.id == G.fsel);
     const p = f ? (f.at != null ? G.pl[f.at] : null) : G.pl[G.sel];
     if (!p || p.o != 0) return;
-    Object.assign(G, { sel: p.id, focus: 'planet', tab: 'planet', dOpen: true, scrollTop: true });
-    G.sub.planet = 'prod';
+    Object.assign(G, { sel: p.id, focus: 'planet', drawer: null, scrollTop: true });
+    ctab('planet');
+    G.ctab.planet = 'prod';
     return render();
   }
-  if (k == 'r') {
-    if (G.tab == 'rep' && detailOpen()) G.dOpen = false;
-    else Object.assign(G, { tab: 'rep', dOpen: true });
+  const d = DRAWERS.find(x => x[3].toLowerCase() == k);
+  if (d) {
+    toggleDrawer(d[0]);
     return render();
   }
 });

@@ -470,6 +470,9 @@ function newGame(ri, speed) {
     sf: {}, // enemy fleets already seen
     fc: {}, // fleets named after each world so far, by planet id
     bat: [], // recent battles you took part in or saw (see fight in combat.js)
+    ctab: { planet: 'over', fleet: 'orders' }, // context panel tab for worlds and fleets
+    drawer: null, // open drawer (see DRAWERS in panels.js)
+    groups: {}, // fleet number keys: {digit: fleet id}
     bview: null, // id of the battle whose summary is open
     pi: {}, // intelligence on enemy worlds, by planet id: {fact: {v, t}}
     fi: {}, // intelligence on enemy fleets, by fleet id: {fact: {v, t}}
