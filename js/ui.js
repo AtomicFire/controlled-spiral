@@ -219,6 +219,15 @@ function fleetOrders(f, t) {
       `(returns ${cf(scrapValue(f))}). <button data-a=unscrap>Cancel scrapping</button></p>`;
   }
 
+  // Summary: what's in the fleet, what it's doing, and its main figures.
+  const P = G.P[0];
+  const status = moving(f)
+    ? `Heading to ${f.dest != null ? wlink(G.pl[f.dest]) : 'a point in space'} · ${R0(dist(f, target(f)))} ly, arrives in ${turnsText(Math.ceil(dist(f, target(f)) / t.spd))}`
+    : f.at != null ? `Holding at ${wlink(G.pl[f.at])}` : 'Holding in space';
+  s += `<p>${status}</p>`;
+  s += '<div class=chips>' + Object.entries(f.sh).filter(e => e[1] > 0)
+    .map(([d, n]) => `<span class=fchip title="${esc(designTip(P, P.ds[d]))}">${icon(P.ds[d], 2, P)} ${n}\u00d7 ${P.ds[d].n}</span>`).join('') + '</div>';
+
   // Colony fleets: what you know about the destination.
   if (t.col && f.dest != null) s += `<p>Destination ${wlink(G.pl[f.dest])}: ${colonyInfo(G.pl[f.dest])}.</p>`;
 
@@ -440,7 +449,11 @@ const STAT_ICONS = {
   ships: '<path d="M5 3 8 10 5 8.5 2 10zM11 6l3 7-3-1.5L8 13z"/>',
   cp: '<path d="M3 5l5 3 5-3M3 9l5 3 5-3"/>',
   res: '<path d="M6 2h4M7 2v4.5L3 13h10L9 6.5V2"/><path d="M4.8 10h6.4"/>',
+  spd: '<path d="M3 4l4 4-4 4M8.5 4l4 4-4 4"/>',
+  atk: '<circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/>',
+  arm: '<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/>',
 };
+STAT_ICONS.fscan = STAT_ICONS.scan;
 // What each icon is, and a line explaining it (both shown in its tooltip).
 const STAT_TIPS = {
   pop: ['Population', 'People on the world; they work factories and mines and grow over time'],
@@ -455,6 +468,10 @@ const STAT_TIPS = {
   ships: ['Ships', 'Ships in all your fleets'],
   cp: ['Command points', 'Used / limit. Every warship needs some; more worlds, factories and Logistics research raise the limit'],
   res: ['Research', 'Your research focus'],
+  spd: ['Speed', 'Light years per month; a fleet moves at its slowest ship\u2019s speed'],
+  atk: ['Attack', 'Total weapon damage per round of combat'],
+  arm: ['Armor', 'Total damage the fleet can take'],
+  fscan: ['Scanner range', 'Detect / identify distance in ly; passive scanning sees less far but is harder to spot'],
 };
 const statTip = (k, detail) => `${STAT_TIPS[k][0]}${detail ? ': ' + detail : ''}\n${STAT_TIPS[k][1]}`;
 const svgIcon = k => `<svg class=sicon viewBox="0 0 16 16">${STAT_ICONS[k]}</svg>`;
@@ -536,7 +553,7 @@ function intelList(facts) {
 function empTech() {
   const P = G.P[0];
   return (
-    `<p>Race: <b>${P.r.n}</b>. <span class=mu>${P.r.note}</span></p>` +
+    `<p>Race: <b>${P.r.n}</b>. <span class=mu>${P.r.note}</span></p>` + raceTraits(P.r) +
     statGrid([
       ['Tech levels', Object.keys(FLD).map(k => [FLD[k], P.t[k]])],
       ['Defenses', [['Best type', defTier(P).n], ['Attack each', R0(defStr(P).atk)], ['Armor each', R0(defStr(P).hp)]]],
@@ -735,6 +752,11 @@ function render() {
   G.scrollTop = false;
   draw();
   flashFeedback();
+  if (G.frenFocus && $('#fn')) {
+    G.frenFocus = false;
+    $('#fn').focus();
+    $('#fn').select();
+  }
 
   // Battle summary, game menu and game-over screens.
   const bat = G.bview != null && G.bat.find(b => b.id == G.bview);
@@ -917,6 +939,10 @@ document.addEventListener('click', e => {
     G.menu = true;
     G.saveMsg = '';
   } else if (a == 'menux') G.menu = false;
+  else if (a == 'fren') {
+    G.fren = G.fsel;
+    G.frenFocus = true;
+  }
   else if (a == 'mainmenu') {
     // Keep this turn's orders: Continue on the main menu reloads the autosave.
     G.menu = false;
@@ -1103,6 +1129,7 @@ document.addEventListener('change', e => {
   } else if (t.id == 'fn') {
     const f = fl();
     if (f) f.name = esc(t.value.trim()) || f.name;
+    G.fren = null;
   } else if (['plon', 'plmf', 'plsc', 'plg', 'pld', 'pldf'].includes(t.id)) {
     // Production plan settings for the selected world; changes apply to the queue right away.
     const p = G.pl[G.sel];
@@ -1142,6 +1169,15 @@ addEventListener('resize', () => {
 //   Esc          cancel picking a destination, close a drawer, summary or menu, or deselect
 // While a start screen, the game menu or a battle summary is showing, only Esc works.
 addEventListener('keydown', e => {
+  // Renaming a fleet: Enter saves (via the change event), Esc cancels.
+  if (G && e.target.id == 'fn') {
+    if (e.key == 'Enter') e.target.blur();
+    if (e.key == 'Escape') {
+      G.fren = null;
+      render();
+    }
+    return;
+  }
   if (!G || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const k = e.key.length == 1 ? e.key.toLowerCase() : e.key;
   const overlay = $('#ov').style.display == 'block' || G.bview != null;
@@ -1261,10 +1297,13 @@ addEventListener('keydown', e => {
     cur = null;
     box().style.display = 'none';
   };
-  const show = (text, x, y) => {
+  const show = (text, x, y, el) => {
     const lines = text.split('\n').map(esc);
     const t = box();
-    t.innerHTML = lines.length > 1 ? `<b>${lines[0]}</b><br>${lines.slice(1).join('<br>')}` : lines[0];
+    // Things shown with an icon repeat it in the tooltip.
+    const ic = el.querySelector && el.querySelector(':scope > svg.sicon');
+    const head = (ic ? ic.outerHTML + ' ' : '') + lines[0];
+    t.innerHTML = lines.length > 1 ? `<b>${head}</b><br>${lines.slice(1).join('<br>')}` : head;
     t.style.display = 'block';
     t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 12)) + 'px';
     t.style.top = (y + 18 + t.offsetHeight > innerHeight - 8 ? y - t.offsetHeight - 10 : y + 18) + 'px';
@@ -1286,7 +1325,7 @@ addEventListener('keydown', e => {
       el.dataset.tt = el.getAttribute('title');
       el.removeAttribute('title');
     }
-    timer = setTimeout(() => cur == el && el.isConnected && show(text, pos[0], pos[1]), TT_DELAY);
+    timer = setTimeout(() => cur == el && el.isConnected && show(text, pos[0], pos[1], el), TT_DELAY);
   });
   document.addEventListener('mousemove', e => (pos = [e.clientX, e.clientY]), { passive: true });
   document.addEventListener('mousedown', hide, true);

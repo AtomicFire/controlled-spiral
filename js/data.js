@@ -34,10 +34,10 @@ const HULL_ORDER = [0, 3, 1, 2, 4, 5];
 // Fleet command: a player's ships may use at most CP_BASE command points, plus CP_PER_WORLD per
 // world held, plus 1 per CP_FACTORIES factories, plus CP_PER_LEVEL per Logistics level (see
 // cpCap in state.js). A ship that would go over the limit waits in the queue.
-const CP_BASE = 60;
-const CP_PER_WORLD = 5;
-const CP_FACTORIES = 10; // factories (across all your worlds) per extra command point
-const CP_PER_LEVEL = 30;
+const CP_BASE = 20;
+const CP_PER_WORLD = 3;
+const CP_FACTORIES = 20; // factories (across all your worlds) per extra command point
+const CP_PER_LEVEL = 10;
 
 // Game pace. The base pace is slow: ship speed, population growth and research are divided by
 // SLOW. The start screen has a multiplier for each (G.speed), e.g. to test at a fast pace.
@@ -194,18 +194,18 @@ const RACE_DEFAULTS = {
   rate: 0.13, econ: 1, atk: 1, mine: 1, spd: 1, cloak: 0, scanR: 1, def: 1, tol: 1, t0: {}, startDef: 2, pop0: 250, homeHab: 100, colShips: 1,
 };
 const RACES = [
-  { n: 'Hyper Expander', rate: 0.2, note: 'Population grows much faster.' },
-  { n: 'War Monger', rate: 0.1, atk: 1.25, t0: { w: 1 }, note: 'Weapons hit 25% harder; starts at Weapons 1. Slower growth.' },
-  { n: 'Jack of All Trades', econ: 1.15, note: '15% more goods from every world.' },
-  { n: 'Shadow Syndicate', cloak: 0.1, t0: { c: 2 }, note: 'Starts at Electronic warfare 2 (cloaks and jammers); every ship +10% stealth.' },
-  { n: 'Far Seers', scanR: 1.25, t0: { s: 3 }, note: 'Starts at Scanners 3 (Deep-space scanners); planetary scanners reach 25% further.' },
-  { n: 'Void Nomads', spd: 1.2, t0: { p: 2 }, note: 'Starts at Propulsion 2 (ion drives); ships 20% faster.' },
-  { n: 'Iron Bastion', def: 1.5, t0: { a: 2 }, startDef: 6, note: 'Starts at Armor 2 with 6 defenses; defenses 50% stronger.' },
-  { n: 'Deep Miners', mine: 1.4, note: 'Mines extract 40% more minerals.' },
-  { n: 'Adaptives', tol: 0.5, rate: 0.1, note: 'Habitability penalties halved, so many more worlds suit you. Slower growth.' },
+  { n: 'Hyper Expander', rate: 0.2, note: 'Restless settlers who fill every world they reach and keep moving outward.' },
+  { n: 'War Monger', rate: 0.1, atk: 1.25, t0: { w: 1 }, note: 'A martial culture that builds its economy around the fleet.' },
+  { n: 'Jack of All Trades', econ: 1.15, note: 'Practical generalists with no great weakness and a knack for industry.' },
+  { n: 'Shadow Syndicate', cloak: 0.1, t0: { c: 2 }, note: 'Smugglers and spies who prefer not to be seen until it is too late.' },
+  { n: 'Far Seers', scanR: 1.25, t0: { s: 3 }, note: 'Watchful astronomers whose listening posts reach deep into space.' },
+  { n: 'Void Nomads', spd: 1.2, t0: { p: 2 }, note: 'Born between the stars, they treat the gulfs of space as home ground.' },
+  { n: 'Iron Bastion', def: 1.5, t0: { a: 2 }, startDef: 6, note: 'Fortress builders whose worlds are hard to crack.' },
+  { n: 'Deep Miners', mine: 1.4, note: 'Tunnelling clans who pull riches from rock others would pass by.' },
+  { n: 'Adaptives', tol: 0.5, rate: 0.1, note: 'Hardy and flexible, they can make a home almost anywhere, though slowly.' },
   {
     n: 'Survivors', atk: 1.1, pop0: 120, homeHab: 45, colShips: 2,
-    note: 'Start on a harsh world (45% habitable) with only 120k people, but with 2 colony ships; weapons hit 10% harder.',
+    note: 'Refugees clinging to a harsh world, with the ships and grit to escape it.',
   },
 ].map(r => ({ ...RACE_DEFAULTS, ...r }));
 

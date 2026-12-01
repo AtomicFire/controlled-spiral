@@ -318,7 +318,8 @@ function endTurn() {
   G.reps.unshift({ t: G.turn, ev: G.ev });
   G.reps.length = Math.min(G.reps.length, 10);
   G.showOld = false; // earlier reports start hidden again
-  G.scrollTop = true; // (the report isn't forced open: the alerts button and report drawer show it)
+  G.scrollTop = true;
+  if (!G.over) G.drawer = 'rep'; // the new month's report opens in the right panel
   saveGame(AUTOSAVE); // keep the latest turn (errors, e.g. storage full, are ignored here)
   render();
 }

@@ -902,13 +902,14 @@ function drawTerritory(x, r, sc, css) {
       g.putImageData(im, 0, 0);
       t.img = cv;
     }
-    x.globalAlpha = o == 0 ? 0.11 : 0.08;
+    // Stronger than the galaxy's own blue haze behind it, so territory stands out from it.
+    x.globalAlpha = o == 0 ? 0.18 : 0.13;
     x.imageSmoothingEnabled = true;
     // Grid point (i, j) is at galaxy (i, j) x TERR_CELL, the centre of image pixel (i, j).
     x.drawImage(t.img, X(-TERR_CELL / 2), Y(-TERR_CELL / 2), T.nx * TERR_CELL * sc, T.ny * TERR_CELL * sc);
-    x.globalAlpha = 0.45;
+    x.globalAlpha = 0.7;
     x.strokeStyle = col;
-    x.lineWidth = 1.2;
+    x.lineWidth = o == 0 ? 1.6 : 1.3;
     x.setLineDash([2, 4]);
     // Each border line is drawn through the midpoints of its steps with curves, to smooth it.
     x.beginPath();

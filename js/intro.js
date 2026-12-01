@@ -41,7 +41,7 @@ function introAction(a, v) {
 function introTitle() {
   const latest = saveIndex()[0];
   return (
-    `<h1 class=title>Stellar Conflict <span class=build>Build ${BUILD}</span></h1>` +
+    `<h1 class=title>Controlled Spiral <span class=build>Build ${BUILD}</span></h1>` +
     '<div class=galframe><canvas id=galprev></canvas></div>' +
     '<div class=title-acts>' +
     (latest ? `<button data-a=continue class=on title="Load ${esc(latest.name)}">Continue <span class=sub>${esc(latest.name)}, ${dateText(latest.turn)}</span></button>` : '') +
@@ -357,7 +357,7 @@ function introHelp(back) {
       '<p>Design ship classes from a hull and parts: engines, weapons, armor, shields, scanners, cloaks and colonists. ' +
         'Ships travel in <b>fleets</b>: select a fleet, then choose a world or a point in space as its destination. ' +
         'Colony ships settle unclaimed worlds or invade rival ones. ' +
-        'Your <b>command points</b> limit the size of your navy; you gain more with each world you hold, every 10 factories and each level of Logistics research.</p>',
+        'Your <b>command points</b> limit the size of your navy; you gain more with each world you hold, every 20 factories and each level of Logistics research.</p>',
       ILLO.fleets
     ) +
     sec(

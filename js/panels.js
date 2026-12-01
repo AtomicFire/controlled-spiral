@@ -251,12 +251,12 @@ function worldProduction(p) {
     `<div class="cat ${dim ? 'dim' : ''}" ${attrs} title="${title}"><span class=nm>${label}</span><span class=mu>${right}</span></div>`;
   let cat =
     '<div class=cat-h>Buildings</div>' +
-    row('data-a=aq data-v=fac', '🏭 Factory', `${p.fac + n('fac')}/${slots(p)}`, `Factory: ${FAC_COST.join('/')} (Shift-click: 5)`, p.fac + n('fac') >= slots(p)) +
-    row('data-a=aq data-v=mine', '⛏ Mine', `${p.mn + n('mine')}/${slots(p)}`, `Mine: ${MINE_COST.join('/')} (Shift-click: 5)`, p.mn + n('mine') >= slots(p)) +
-    row('data-a=aq data-v=def', `🛡 Defense`, `${(p.def || 0) + n('def')}/${defCap(p)}`, `${defTier(P).n}: ${DEF_COST.join('/')} (Shift-click: 5)`, (p.def || 0) + n('def') >= defCap(p)) +
+    row('data-a=aq data-v=fac', svgIcon('fac') + ' Factory', `${p.fac + n('fac')}/${slots(p)}`, `Factory: ${FAC_COST.join('/')} (Shift-click: 5)`, p.fac + n('fac') >= slots(p)) +
+    row('data-a=aq data-v=mine', svgIcon('mine') + ' Mine', `${p.mn + n('mine')}/${slots(p)}`, `Mine: ${MINE_COST.join('/')} (Shift-click: 5)`, p.mn + n('mine') >= slots(p)) +
+    row('data-a=aq data-v=def', svgIcon('def') + ' Defense', `${(p.def || 0) + n('def')}/${defCap(p)}`, `${defTier(P).n}: ${DEF_COST.join('/')} (Shift-click: 5)`, (p.def || 0) + n('def') >= defCap(p)) +
     (best > (p.sc || 1) && !n('scan')
-      ? row(`data-a=aq data-v=scan data-i=${best}`, `📡 ${SCN[best].n} scanner`, `${SCN[best].r} ly`, `Upgrade scanner: ${SCN[best].c.join('/')}`)
-      : row('', `📡 Scanner`, n('scan') ? 'queued' : 'best built', 'Already has the best scanner your tech allows', true));
+      ? row(`data-a=aq data-v=scan data-i=${best}`, svgIcon('scan') + ` ${SCN[best].n} scanner`, `${SCN[best].r} ly`, `Upgrade scanner: ${SCN[best].c.join('/')}`)
+      : row('', svgIcon('scan') + ' Scanner', n('scan') ? 'queued' : 'best built', 'Already has the best scanner your tech allows', true));
   const ships = activeDesigns();
   const shipRow = ([i, d]) => {
     const cp = shipCP(P, d);
@@ -281,17 +281,20 @@ function worldProduction(p) {
         return (
           `<div class="q ${i == G.flashRow ? 'flash-row' : ''}" draggable=true data-qi=${i} title="${tip}">` +
           '<span class="grip mu">⋮⋮</span>' +
-          `<div class=nm>${it.t == 'ship' ? icon(P.ds[it.d], 2, P) + ' ' : ''}${it.l}<div class=pb><i style="width:${R0(paid * 100)}%"></i></div></div>` +
+          `<div class=nm>${it.t == 'ship' ? icon(P.ds[it.d], 2, P) + ' ' : STAT_ICONS[it.t] ? svgIcon(it.t) + ' ' : ''}${it.l}<div class=pb><i style="width:${R0(paid * 100)}%"></i></div></div>` +
           `<span class=mu>${eta}</span><button class=x data-a=dq data-v=${i} title="Remove">×</button></div>`
         );
       })
       .join('') || '<p class=mu>Empty. Click something on the left to add it.</p>';
   const a = Math.floor(res(p) * (1 - P.pct / 100));
+  // How long until the whole queue is built (the last item's finish time).
+  const last = sim[sim.length - 1];
+  const allDone = !p.q.length ? '' : sim.every(z => z.t && !z.pop) ? ` · done in ${last.t}mo` : ' · some held up';
   return (
     '<div class=prod2>' +
     `<div class=cat-col>${cat}</div>` +
     '<div class=q-col>' +
-    `<div class=q-h><span>Queue${p.plan && p.plan.on ? ' · auto-build' : ''}</span>${p.q.length ? '<button data-a=qclear class=link>Clear</button>' : ''}</div>` +
+    `<div class=q-h><span>Queue${p.plan && p.plan.on ? ' · auto-build' : ''}${allDone}</span>${p.q.length ? '<button data-a=qclear class=link>Clear</button>' : ''}</div>` +
     queue +
     `<div class="notice-slot ${G.notice ? 'bd' : 'mu'}">${G.notice || `${a} goods a month for production · drag to reorder`}</div>` +
     '</div></div>'
@@ -306,14 +309,26 @@ function fleetPanel(f) {
   const P = G.P[f.o];
   const full = own || detFleet(f) == 2;
   let s =
-    `<div class=rp-head><span style="color:var(${COL[f.o]})">▲</span><b>${own ? fleetNameLinks(f) : NAMEP[f.o] + ' fleet'}</b>${closeX}</div>` +
+    // Your fleet's name: click the pencil (or double-click the name) to rename it in place.
+    `<div class=rp-head><span style="color:var(${COL[f.o]})">▲</span>` +
+    (own && G.fren == f.id
+      ? `<input type=text id=fn class=fn-edit value="${fname(f)}" maxlength=24 aria-label="Fleet name">`
+      : `<b ${own ? 'data-a=fren title="Click to rename" class=fn-name' : ''}>${own ? fleetNameLinks(f) : NAMEP[f.o] + ' fleet'}</b>` +
+        (own ? '<button class=ren data-a=fren title="Rename this fleet">\u270e</button>' : '')) +
+    `${closeX}</div>` +
     `<div class=rp-sub>${whereLinks(f)}${own && moving(f) ? ` · ${R0(dist(f, target(f)))} ly, ${Math.ceil(dist(f, target(f)) / t.spd)}mo` : ''}</div>`;
   if (own) s += battleLinks(G.bat.filter(b => b.t == G.turn && b.sides.some(x => x.o == 0 && x.fids.includes(f.id))));
   if (full) {
-    s += '<div class=strip>' +
-      `<div><span>Speed</span>${t.spd} ly</div><div><span>Attack</span>${R0(t.atk)}</div>` +
-      `<div><span>Armor</span>${R0(t.hp)}${t.hpMax > t.hp + 0.5 ? ' <span class=bd>dmg</span>' : ''}</div>` +
-      `<div><span>CP</span>${Object.entries(f.sh).reduce((a, [d, n]) => a + shipCP(P, P.ds[d]) * n, 0)}</div></div>`;
+    // The fleet's main figures as icons (tooltips explain each).
+    const dmg = t.hpMax > t.hp + 0.5;
+    s += '<div class="sis fsum">' +
+      statIcon('ships', t.n) +
+      statIcon('spd', t.spd + ' ly') +
+      statIcon('atk', R0(t.atk)) +
+      statIcon('arm', R0(t.hp) + (dmg ? `<span class=bd>/${R0(t.hpMax)}</span>` : ''), dmg ? 'damaged; repaired at your worlds' : '') +
+      (own ? statIcon('fscan', `<b class=detect>${R0(fleetScan(f))}</b>/<b class=identify>${R0(fleetScan(f) * detailShare(P))}</b> ly`, `scanning ${f.scan}ly`) : '') +
+      statIcon('cp', Object.entries(f.sh).reduce((a, [d, n]) => a + shipCP(P, P.ds[d]) * n, 0), 'used by this fleet') +
+      '</div>';
   }
   if (!own) {
     let b = `<p class=mu>${spottedText(f)}</p>`;
@@ -330,8 +345,7 @@ function fleetShips(f) {
   const P = G.P[0];
   const t = fs(f);
   const canSplit = !moving(f);
-  let s = `<p><input type=text id=fn value="${fname(f)}" maxlength=24 aria-label="Fleet name" style="width:100%"></p>`;
-  s += Object.entries(f.sh)
+  let s = Object.entries(f.sh)
     .filter(e => e[1] > 0)
     .map(([d, n]) => {
       const u = ds(P, P.ds[d]);
