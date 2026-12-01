@@ -591,7 +591,7 @@ function draw() {
     // colonists, show habitability and who holds the world instead of the distance.
     if (G.arm && sf && sf.o == 0) {
       const d = Math.round(dist(sf, p));
-      const turns = Math.ceil(d / fs(sf).spd) + 't';
+      const turns = Math.ceil(d / fs(sf).spd) + 'mo';
       let text = d + '/' + turns;
       let col = mc('--tx');
       if (fs(sf).col > 0) {

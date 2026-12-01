@@ -104,7 +104,7 @@ function shipStats(t, P, f) {
       ['Combat power', R0((t.atk * t.hp) / 100 / (1 - ev))],
     ]],
     ['Movement', [
-      ['Speed', `<b>${t.spd}</b> ly/turn`],
+      ['Speed', `<b>${t.spd}</b> ly/month`],
       ['Mass', R0(t.mass)],
       ...(t.th != null ? [['Thrust', R0(t.th)]] : []),
     ]],
@@ -185,7 +185,7 @@ function planetFleets(p) {
   const coming = G.fl.filter(x => x.o == 0 && x.dest == p.id && x.at != p.id);
   let s = here.length ? '<p>Here:</p>' + here.map(f => `<div>${fleetButton(f)}</div>`).join('') : '<p class=mu>No fleets you can see here.</p>';
   if (coming.length) {
-    s += '<p>On the way:</p>' + coming.map(f => `<div>${fleetButton(f, `, ${Math.ceil(dist(f, p) / fs(f).spd)} turns`)}</div>`).join('');
+    s += '<p>On the way:</p>' + coming.map(f => `<div>${fleetButton(f, `, ${Math.ceil(dist(f, p) / fs(f).spd)} months`)}</div>`).join('');
   }
   return s;
 }
@@ -240,7 +240,7 @@ function fleetOrders(f, t) {
   const here = f.at != null && !moving(f) ? G.pl[f.at] : null;
   if (here && here.o < 0 && t.col) s += '<button data-a=col>Colonize</button>';
   if (here && here.o > 0 && t.col) {
-    s += f.inv ? '<button data-a=inv class=on>Invading at end of turn (cancel)</button>' : '<button data-a=inv>Invade at end of turn</button>';
+    s += f.inv ? '<button data-a=inv class=on>Invading at end of month (cancel)</button>' : '<button data-a=inv>Invade at end of month</button>';
   }
   if (here && here.o > 0 && t.atk > 0) {
     s += f.bomb
@@ -378,7 +378,7 @@ function researchStats(P, o = 0) {
 function updateResearch() {
   const st = researchStats(G.P[0]);
   const pt = $('#rpt');
-  if (pt) pt.textContent = `(${st.perTurn.toFixed(1)} points per turn)`;
+  if (pt) pt.textContent = `(${st.perTurn.toFixed(1)} points per month)`;
   for (const f in st.rows) {
     const el = $('#rs-' + f);
     if (el) el.textContent = st.rows[f];
@@ -392,7 +392,7 @@ function pRes() {
   const lv = P.t[k];
 
   let s =
-    `<h3>Research</h3><p>Share of goods spent on research: <b id=pv>${P.pct}%</b> <span class=mu id=rpt>(${st.perTurn.toFixed(1)} points per turn)</span></p>` +
+    `<h3>Research</h3><p>Share of goods spent on research: <b id=pv>${P.pct}%</b> <span class=mu id=rpt>(${st.perTurn.toFixed(1)} points per month)</span></p>` +
     `<input type=range id=rng min=0 max=60 value=${P.pct} style="width:100%">` +
     `<p>Focus: <b id=fov>${P.focus}%</b> of research goes to the focus field; the rest is shared equally by the others.</p>` +
     `<input type=range id=foc min=20 max=100 step=5 value=${P.focus} style="width:100%">` +
@@ -444,9 +444,9 @@ const STAT_ICONS = {
 // What each icon is, and a line explaining it (both shown in its tooltip).
 const STAT_TIPS = {
   pop: ['Population', 'People on the world; they work factories and mines and grow over time'],
-  goods: ['Goods per turn', 'Made by factories and people; spent on production, and unused goods go to research'],
+  goods: ['Goods per month', 'Made by factories and people; spent on production, and unused goods go to research'],
   fac: ['Factories', 'Turn people and minerals into goods'],
-  mine: ['Mines', 'Dig up minerals each turn'],
+  mine: ['Mines', 'Dig up minerals each month'],
   def: ['Defenses', 'Fight attackers in orbit'],
   scan: ['Planetary scanner', 'Sees fleets and worlds around it; higher levels see further'],
   worlds: ['Worlds', 'Worlds you hold'],
@@ -599,10 +599,10 @@ const evList = ev =>
 
 // The latest report, with filters and earlier reports behind buttons.
 function pRep() {
-  if (!G.reps.length) return '<p class=mu>No reports yet. A report appears here after each turn.</p>';
+  if (!G.reps.length) return '<p class=mu>No reports yet. A report appears here at the end of each month.</p>';
   const one = r => {
     const hidden = r.ev.filter(e => !shown(e.k)).length;
-    return (evList(r.ev) || '<p class=mu>Nothing to report this turn.</p>') +
+    return (evList(r.ev) || '<p class=mu>Nothing to report this month.</p>') +
       (hidden ? `<p class=mu>${hidden} hidden by filters.</p>` : '');
   };
   const [latest, ...older] = G.reps;
@@ -669,7 +669,7 @@ function battleSummary(b) {
       const near = list => list.sort((a, c) => dist(a, f) - dist(c, f))[0];
       const friendly = near(G.pl.filter(p => p.o == 0 && p.id != f.at));
       const neutral = near(G.pl.filter(p => p.o != 0 && p.k && p.k.o < 0 && p.id != f.at));
-      const eta = p => Math.ceil(dist(f, p) / t.spd) + 't';
+      const eta = p => Math.ceil(dist(f, p) / t.spd) + 'mo';
       const wd = (p, kind) =>
         p ? `<button data-a=wd data-v=${f.id} data-i=${p.id} class="${f.wd == p.id ? 'on' : ''}">Withdraw to ${p.n} (${kind}, ${eta(p)})</button>` : '';
       const atWorld = world && f.at == world.id && world.o > 0;
@@ -695,7 +695,7 @@ function battleLinks(list) {
       const col = { Victory: '--ok', Defeat: '--bad' }[res] || '--p1';
       const what = b.bombardment ? 'Bombardment' : 'Battle';
       return (
-        `<p><span class=bd>\u2694</span> ${what} this turn: ` +
+        `<p><span class=bd>\u2694</span> ${what} this month: ` +
         `${res ? `<b style="color:var(${col})">${res}</b>` : '<span class=mu>seen by your scanners</span>'} ` +
         `<button data-a=bat data-v=${b.id}>Battle summary</button></p>`
       );
@@ -756,7 +756,7 @@ function render() {
 
 // The keyboard shortcuts (handled by the keydown listener below), for the game menu.
 const SHORTCUTS = [
-  ['Space', 'End turn'],
+  ['Space', 'End month'],
   ['Tab / Shift+Tab', 'Select your next / previous idle fleet'],
   ['F', 'Centre the map on your selection'],
   ['P', 'Open the selected world\u2019s production queue'],
@@ -776,12 +776,12 @@ function gameMenu() {
   const sp = G.speed || SPEED_DEFAULT;
   return (
     '<div><h1>Game menu</h1>' +
-    `<p class=mu>${dateText(G.turn)} (turn ${G.turn}) · pace: ships x${sp.ship}, growth x${sp.growth}, research x${sp.research}. The latest turn is always kept as "${AUTOSAVE}".</p>` +
+    `<p class=mu>${dateText(G.turn)} · pace: ships x${sp.ship}, growth x${sp.growth}, research x${sp.research}. The latest month is always kept as "${AUTOSAVE}".</p>` +
     `<p><input type=text id=svn placeholder="Save name" maxlength=40 value="${esc(G.saveName || '')}"><button data-a=dosave class=on>Save</button>` +
     `${G.saveMsg ? ` <span class=mu>${G.saveMsg}</span>` : ''}</p>` +
     '<h3>Saved games</h3>' + saveList() +
     '<h3>Keyboard shortcuts</h3>' + shortcutList() +
-    '<p><button data-a=menux class=on>Back to the game</button><button data-a=mainmenu title="Saves this turn as ${AUTOSAVE}, then goes to the main menu">Main menu</button></p></div>'
+    '<p><button data-a=menux class=on>Back to the game</button><button data-a=mainmenu title="Saves this month as ${AUTOSAVE}, then goes to the main menu">Main menu</button></p></div>'
   );
 }
 

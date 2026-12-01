@@ -176,7 +176,7 @@ function endTurn() {
           if (!p.q.length) idle.push(p);
           else if (!planWants(p) && qsim(p).every(z => z.t == 1 && !z.pop)) {
             const items = p.q.map(i => i.l).join(', ');
-            evt('warn', `Production queue at ${p.n} runs dry next turn: ${items} will be finished and nothing else is queued.`, p.id, null, null, 'prod');
+            evt('warn', `Production queue at ${p.n} runs dry next month: ${items} will be finished and nothing else is queued.`, p.id, null, null, 'prod');
           }
         }
       });

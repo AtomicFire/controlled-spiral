@@ -9,7 +9,7 @@
 // Empire-wide screens. A drawer replaces the context panel while it's open, and closes when you
 // click the map, press Esc or press its key again.
 const DRAWERS = [
-  ['rep', 'Report', 'Turn report', 'R', () => pRep()],
+  ['rep', 'Report', 'Monthly report', 'R', () => pRep()],
   ['res', 'Research', 'Research', 'T', () => pRes()],
   ['design', 'Designs', 'Ship designs', 'B', () => pDesign()], // B for blueprints (D pans the map)
   ['emp', 'Empire', 'Empire', 'E', () => pEmp()],
@@ -39,18 +39,18 @@ function outliner() {
 
   // Turn controls. The Report button turns red with a count when there are alerts.
   let s =
-    `<div class=ol-name><span title="Your empire">${G.empire || DEFAULT_EMPIRE}</span><b class=turn title="Turn ${G.turn}">${dateText(G.turn)}</b></div>` +
+    `<div class=ol-name><span title="Your empire">${G.empire || DEFAULT_EMPIRE}</span><b class=turn title="Month ${G.turn} of the game">${dateText(G.turn)}</b></div>` +
     '<div class=ol-top>' +
     '<button data-a=menu class=menubtn title="Game menu: save, load, keyboard shortcuts, main menu">☰ Menu</button>' +
-    `<button data-a=drawer data-v=rep class="report ${alerts ? 'alerts' : ''}" title="This turn's report (R)${alerts ? `: ${alerts} alerts and warnings` : ''}">${alerts ? `⚠ Report <span class=cnt>${alerts}</span>` : 'Report'}</button>` +
-    '<button data-a=end class="on endturn" title="End turn (Space)">End turn</button>' +
+    `<button data-a=drawer data-v=rep class="report ${alerts ? 'alerts' : ''}" title="This month's report (R)${alerts ? `: ${alerts} alerts and warnings` : ''}">${alerts ? `⚠ Report <span class=cnt>${alerts}</span>` : 'Report'}</button>` +
+    '<button data-a=end class="on endturn" title="End the month: everyone\u2019s orders are carried out (Space)">End month</button>' +
     '</div>' +
     '<div class="ol-stats sis">' +
     statIcon('worlds', `${own.length}<span class=mu>/${WIN}</span>`, `${own.length} held; ${WIN} wins the game`) +
     statIcon('goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'all worlds') +
     statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
-    statIcon('res', `${FLD[P.fld].split(' ')[0]} ${P.t[P.fld] + 1}<span class=mu> ${left != null ? left + 't' : '–'}</span>`,
-      `focus on ${FLD[P.fld]}, level ${P.t[P.fld] + 1} in ${left != null ? left + ' turns' : '–'}`) +
+    statIcon('res', `${FLD[P.fld].split(' ')[0]} ${P.t[P.fld] + 1}<span class=mu> ${left != null ? left + 'mo' : '–'}</span>`,
+      `focus on ${FLD[P.fld]}, level ${P.t[P.fld] + 1} in ${left != null ? left + ' months' : '–'}`) +
     statIcon('min', cf([0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0)), 1, Math.floor)) +
     '</div>';
 
@@ -60,7 +60,7 @@ function outliner() {
     .sort((a, b) => b.pop - a.pop)
     .map(p => {
       const flag = fighting.has(p.id) || p.siege
-        ? '<span class=bd title="Under attack this turn">⚔ attacked</span>'
+        ? '<span class=bd title="Under attack this month">⚔ attacked</span>'
         : !p.q.length
           ? '<span class=bd title="Production queue empty">empty</span>'
           : `<span class=mu>${R0(p.pop)}k</span>`;
@@ -85,7 +85,7 @@ function outliner() {
             : f.tgt != null
               ? 'intercept'
               : t
-                ? `→ ${f.dest != null ? G.pl[f.dest].n : 'space'} ${Math.ceil(dist(f, t) / fs(f).spd)}t`
+                ? `→ ${f.dest != null ? G.pl[f.dest].n : 'space'} ${Math.ceil(dist(f, t) / fs(f).spd)}mo`
                 : 'idle';
       const g = groupOf(f.id);
       const sel = G.focus == 'fleet' && G.fsel == f.id;
@@ -197,7 +197,7 @@ function worldOverview(p) {
   if (p.o == 0) {
     const sim = qsim(p);
     const next = p.q.length
-      ? `${p.q[0].l} ${sim[0].pop ? '<span class=bd>(waiting for colonists)</span>' : sim[0].t ? `(${sim[0].t}t)` : '<span class=bd>(stalled)</span>'}` + (p.q.length > 1 ? ` <span class=mu>+${p.q.length - 1} more</span>` : '')
+      ? `${p.q[0].l} ${sim[0].pop ? '<span class=bd>(waiting for colonists)</span>' : sim[0].t ? `(${sim[0].t}mo)` : '<span class=bd>(stalled)</span>'}` + (p.q.length > 1 ? ` <span class=mu>+${p.q.length - 1} more</span>` : '')
       : '<span class=bd>queue empty</span>';
     const rf = refine(p);
     const gain = mined(p);
@@ -205,12 +205,12 @@ function worldOverview(p) {
     s +=
       sec('People and output') +
       kv(iconLabel('pop', 'Population'), `${R0(p.pop)}k <span class=mu>/ ${cap(p)}k</span>`) +
-      kv(iconLabel('goods', 'Goods'), `<span class=r0>${res(p)}</span> / turn` + (rf.goods >= 0.5 ? ` <span class=mu>(${R0(rf.goods)} refined)</span>` : '')) +
+      kv(iconLabel('goods', 'Goods'), `<span class=r0>${res(p)}</span> / month` + (rf.goods >= 0.5 ? ` <span class=mu>(${R0(rf.goods)} refined)</span>` : '')) +
       kv(iconLabel('fac', 'Factories'), idleText(p.fac, slots(p))) +
       kv(iconLabel('mine', 'Mines'), idleText(p.mn, slots(p))) +
       kv('Building', next) +
-      (p.spare >= 1 ? kv('To research', `${Math.floor(p.spare)} unused goods last turn`) : '') +
-      sec(`Minerals <span class=mu>(stock · per turn)</span>`) +
+      (p.spare >= 1 ? kv('To research', `${Math.floor(p.spare)} unused goods last month`) : '') +
+      sec(`Minerals <span class=mu>(stock · per month)</span>`) +
       RES.slice(1).map((n, k) => kv(`<span class=r${k + 1}>${n}</span>`, `${Math.floor(p.s[k])} <span class=mu>${(gain[k] - rf.take[k]) >= 0 ? '+' : ''}${(gain[k] - rf.take[k]).toFixed(1)}</span>`)).join('') +
       sec('Defense') +
       kv(iconLabel('def', 'Defenses'), `${p.def || 0} <span class=mu>/ ${defCap(p)} · ${defTier(G.P[0]).n}</span>`) +
@@ -276,7 +276,7 @@ function worldProduction(p) {
         const full = it.full || it.rem;
         const total = full.reduce((a, v) => a + v, 0) || 1;
         const paid = 1 - it.rem.reduce((a, v) => a + v, 0) / total;
-        const eta = z.pop ? '<span class=bd>colonists</span>' : z.t ? `${z.t}t` : '<span class=bd>stalled</span>';
+        const eta = z.pop ? '<span class=bd>colonists</span>' : z.t ? `${z.t}mo` : '<span class=bd>stalled</span>';
         const tip = z.lim.some(Boolean) ? `Waiting on ${z.lim.map((v, k) => (v ? RES_SHORT[k] : '')).filter(Boolean).join(', ')}` : '';
         return (
           `<div class="q ${i == G.flashRow ? 'flash-row' : ''}" draggable=true data-qi=${i} title="${tip}">` +
@@ -293,7 +293,7 @@ function worldProduction(p) {
     '<div class=q-col>' +
     `<div class=q-h><span>Queue${p.plan && p.plan.on ? ' · auto-build' : ''}</span>${p.q.length ? '<button data-a=qclear class=link>Clear</button>' : ''}</div>` +
     queue +
-    `<div class="notice-slot ${G.notice ? 'bd' : 'mu'}">${G.notice || `${a} goods a turn for production · drag to reorder`}</div>` +
+    `<div class="notice-slot ${G.notice ? 'bd' : 'mu'}">${G.notice || `${a} goods a month for production · drag to reorder`}</div>` +
     '</div></div>'
   );
 }
@@ -307,7 +307,7 @@ function fleetPanel(f) {
   const full = own || detFleet(f) == 2;
   let s =
     `<div class=rp-head><span style="color:var(${COL[f.o]})">▲</span><b>${own ? fleetNameLinks(f) : NAMEP[f.o] + ' fleet'}</b>${closeX}</div>` +
-    `<div class=rp-sub>${whereLinks(f)}${own && moving(f) ? ` · ${R0(dist(f, target(f)))} ly, ${Math.ceil(dist(f, target(f)) / t.spd)}t` : ''}</div>`;
+    `<div class=rp-sub>${whereLinks(f)}${own && moving(f) ? ` · ${R0(dist(f, target(f)))} ly, ${Math.ceil(dist(f, target(f)) / t.spd)}mo` : ''}</div>`;
   if (own) s += battleLinks(G.bat.filter(b => b.t == G.turn && b.sides.some(x => x.o == 0 && x.fids.includes(f.id))));
   if (full) {
     s += '<div class=strip>' +
@@ -377,7 +377,7 @@ function statusLine() {
   const sel = f || (G.focus != 'none' && G.pl[G.sel]);
   if (sel && sel != p) {
     const d = dist(sel, at);
-    parts.push(`${R0(d)} ly from ${f ? esc(fname(f)) : sel.n}${f ? ` · ${Math.ceil(d / fs(f).spd)} turns` : ''}`);
+    parts.push(`${R0(d)} ly from ${f ? esc(fname(f)) : sel.n}${f ? ` · ${Math.ceil(d / fs(f).spd)} months` : ''}`);
   }
   parts.push(`<span class=mu style="margin-left:auto">x ${R0(m.x)} · y ${R0(m.y)} ly</span>`, `<span class=mu>Zoom ${(G.z || 1).toFixed(1)}×</span>`);
   return parts.join('<span class=sep></span>');

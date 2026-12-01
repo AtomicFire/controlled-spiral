@@ -917,7 +917,7 @@ function invadeProblem(f) {
 }
 
 const whose = o => (o == 0 ? 'Your' : NAMEP[o] + "'s");
-const turnsText = n => n + (n == 1 ? ' turn' : ' turns');
+const turnsText = n => n + (n == 1 ? ' month' : ' months'); // a turn is one month
 
 // Change world p's owner to o (-1 = abandoned). If you lose a world you always know it.
 function setOwner(p, o, fields) {
@@ -1009,7 +1009,7 @@ function invadeOdds(f) {
       ? `<b style="color:var(--ok)">likely to win in about ${turnsText(fc.turns)}</b>`
       : `<span class=bd>likely to lose</span> (bombard the population first, or bring more colony ships)`;
   }
-  return `Invasion: your ${Math.round(col)}k troops against ${est} defenders, fighting over several turns: ${verdict}.`;
+  return `Invasion: your ${Math.round(col)}k troops against ${est} defenders, fighting over several months: ${verdict}.`;
 }
 
 // A world whose population has been wiped out is abandoned: everything on it is lost.

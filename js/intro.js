@@ -312,7 +312,7 @@ const ILLO = {
     '<circle cx=40 cy=40 r=5 fill="#4fd1c5"/><polygon points="32,24 36,32 28,32" fill="#4fd1c5"/><text x=18 y=31 font-size=9 fill="#4fd1c5" font-weight=bold>2</text>' +
     '<line x1=40 y1=40 x2=185 y2=35 stroke="#4fd1c5" stroke-dasharray="4 4" stroke-opacity=".9"/>' +
     '<polygon points="0,-5.5 4.5,3.5 -4.5,3.5" fill="#4fd1c5" transform="translate(110 38) rotate(88)"/>' +
-    '<circle cx=185 cy=35 r=5 fill=none stroke="#6b76a8" stroke-width=1.5 /><rect x=128 y=46 width=72 height=14 fill="#000" opacity=.75 /><text x=132 y=56 font-size=10 fill="#dfe6ff">75 ly · 3 turns</text></svg>',
+    '<circle cx=185 cy=35 r=5 fill=none stroke="#6b76a8" stroke-width=1.5 /><rect x=128 y=46 width=72 height=14 fill="#000" opacity=.75 /><text x=132 y=56 font-size=10 fill="#dfe6ff">75 ly · 3 months</text></svg>',
   combat:
     '<svg viewBox="0 0 220 60" class=illo role=img aria-label="Battle marker on a world">' +
     '<g stroke="#e5604d" stroke-width=2 opacity=.85><line x1=100 y1=20 x2=120 y2=40 /><line x1=120 y1=20 x2=100 y2=40 /></g>' +
@@ -325,14 +325,14 @@ function introHelp(back) {
   return (
     back +
     '<h1>How to play</h1>' +
-    '<p>You lead one of three empires competing for a spiral galaxy. Each turn, give your orders, then press <b>End turn</b>. ' +
+    '<p>You lead one of three empires competing for a spiral galaxy. Each turn is a month: give your orders, then press <b>End month</b>. ' +
     'Every empire’s orders are carried out at the same time, and you receive a report on what happened.</p>' +
     sec('Winning', '<p>Control half the worlds in the galaxy, or be the last empire left with worlds or colony ships.</p>') +
     sec(
       'Worlds',
       '<p>Each world suits your race to a different degree: its <b>habitability</b>, which limits how many people can live there. ' +
         'A scanner passing nearby gives you a rough idea of a world’s habitability. ' +
-        'For an exact survey, including its minerals, keep a ship in orbit there for a turn.</p>',
+        'For an exact survey, including its minerals, keep a ship in orbit there for a month.</p>',
       ILLO.worlds
     ) +
     sec(
@@ -373,8 +373,8 @@ function introHelp(back) {
       'Combat',
       '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, shields weaken beams, and jammers weaken missiles. ' +
         'When you attack a world, its ships and defenses are hit first; you can then order a <b>bombardment</b> of its population ' +
-        'and <b>invade</b> with colony ships, whose troops fight over several turns. Damaged ships are repaired at your worlds.</p>' +
-        '<p>A red cross marks where a battle took place last turn; select the world to open the battle summary.</p>',
+        'and <b>invade</b> with colony ships, whose troops fight over several months. Damaged ships are repaired at your worlds.</p>' +
+        '<p>A red cross marks where a battle took place last month; select the world to open the battle summary.</p>',
       ILLO.combat
     ) +
     sec(
@@ -383,7 +383,7 @@ function introHelp(back) {
         'appear in the panel on the right. Click empty space or press <b>Esc</b> to deselect.</p>' +
         '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there, or hold <b>Shift</b> to preview the course and click to confirm. ' +
         'Right-click a world with no fleet selected for a quick menu. The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left.</p>' +
-        '<p>Keyboard: <b>Space</b> ends the turn, <b>Tab</b> selects your next idle fleet, <b>F</b> centres the map on your selection, ' +
+        '<p>Keyboard: <b>Space</b> ends the month, <b>Tab</b> selects your next idle fleet, <b>F</b> centres the map on your selection, ' +
         '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>B</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
         '<b>W A S D</b> or the arrow keys pan, <b>+</b> and <b>\u2212</b> zoom, <b>[</b> and <b>]</b> switch the right panel\u2019s tabs, ' +
         '<b>Ctrl+1\u20139</b> gives the selected fleet a number key, and <b>Esc</b> cancels or deselects.</p>'
