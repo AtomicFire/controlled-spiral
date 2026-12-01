@@ -223,7 +223,7 @@ function fleetOrders(f, t) {
   if (t.col && f.dest != null) s += `<p>Destination ${wlink(G.pl[f.dest])}: ${colonyInfo(G.pl[f.dest])}.</p>`;
 
   // Moving: right-click the map (hold Shift to preview). Touch screens get a button instead.
-  s += '<p class="hint mu">Right-click the map to move here · hold <kbd>Shift</kbd> to preview the course</p>';
+  s += '<p class="hint mu">Right-click the map to move here · or hold <kbd>Shift</kbd> and click</p>';
   const armHint = 'Tap a world or empty space';
   s += `<p><button data-a=arm class="touch-only ${G.arm ? 'on' : ''}">${G.arm ? armHint : 'Set destination'}</button>`;
   if (moving(f)) s += '<button data-a=stop>Stop</button>';
@@ -453,8 +453,8 @@ function empRivals() {
     met
       .map(o => {
         const worlds = G.pl.filter(p => p.k && p.k.o == o);
-        const tech = Object.entries(G.rt[o]).map(([k, x]) => [FLD[k], `${x.v} <span class=mu>(T${x.t})</span>`]);
-        const designs = Object.entries(G.rd[o]).map(([n, x]) => [esc(n), `${x.v} <span class=mu>(T${x.t})</span>`]);
+        const tech = Object.entries(G.rt[o]).map(([k, x]) => [FLD[k], `${x.v} <span class=mu>(${dateText(x.t)})</span>`]);
+        const designs = Object.entries(G.rd[o]).map(([n, x]) => [esc(n), `${x.v} <span class=mu>(${dateText(x.t)})</span>`]);
         return (
           `<h3 style="color:var(${COL[o]})">${NAMEP[o]}</h3>` +
           `<p>${worlds.length} known worlds${worlds.length ? ': ' + worlds.map(p => `<button data-a=goto data-v=${p.id}>${p.n}</button>`).join('') : ''}. ` +
@@ -471,7 +471,7 @@ function empRivals() {
 function intelList(facts) {
   if (!facts) return '';
   const rows = Object.values(facts).sort((a, b) => b.t - a.t);
-  return '<p class=mu>Intelligence:</p>' + rows.map(x => `<p>• ${x.v} <span class=mu>(turn ${x.t})</span></p>`).join('');
+  return '<p class=mu>Intelligence:</p>' + rows.map(x => `<p>• ${x.v} <span class=mu>(${dateText(x.t)})</span></p>`).join('');
 }
 
 function empTech() {
@@ -547,7 +547,7 @@ function pRep() {
       (hidden ? `<p class=mu>${hidden} hidden by filters.</p>` : '');
   };
   const [latest, ...older] = G.reps;
-  let s = `<h3>Turn ${latest.t} report <button data-a=rfilt class="${G.repFilt ? 'on' : ''}">Filter</button></h3>`;
+  let s = `<h3>${dateText(latest.t)} report <button data-a=rfilt class="${G.repFilt ? 'on' : ''}">Filter</button></h3>`;
   if (G.repFilt) {
     s += '<p>' + EO.map(k => `<label style="margin-right:10px"><input type=checkbox data-a=rf data-v=${k} ${shown(k) ? 'checked' : ''}> ${EVK[k][0]}</label>`).join('') + '</p>';
   }
@@ -555,7 +555,7 @@ function pRep() {
   if (older.length) {
     s += `<p><button data-a=old class="${G.showOld ? 'on' : ''}">` +
       `${G.showOld ? 'Hide' : 'Show'} earlier reports (${older.length})</button></p>`;
-    if (G.showOld) s += older.map(r => `<h3 class=mu>Turn ${r.t}</h3>` + one(r)).join('');
+    if (G.showOld) s += older.map(r => `<h3 class=mu>${dateText(r.t)}</h3>` + one(r)).join('');
   }
   return s;
 }
@@ -569,7 +569,7 @@ function battleSummary(b) {
   const col = { Victory: '--ok', Defeat: '--bad' }[res] || '--p1';
   let s =
     `<div><h1>${b.bombardment ? 'Bombardment of ' : 'Battle at '}${b.planet != null ? wlink(G.pl[b.planet]) : 'deep space near ' + wlink(G.pl[b.pid])}</h1>` +
-    `<p class=mu>Turn ${b.t}${res ? ` · <b style="color:var(${col})">${res}</b>` : ' · seen by your scanners'}</p>`;
+    `<p class=mu>${dateText(b.t)}${res ? ` · <b style="color:var(${col})">${res}</b>` : ' · seen by your scanners'}</p>`;
 
   b.sides.forEach(x => {
     const name = x.o == 0 ? 'Your forces' : NAMEP[x.o];
@@ -667,6 +667,8 @@ function render() {
   $('#tools').innerHTML = toolsPanel();
   $('#lyr').innerHTML = layerMenu();
   $('#right').innerHTML = rightPanel();
+  const o = rightOwner();
+  $('#right').dataset.owner = o == null ? '' : o; // colour-codes the panel: yours, rival, unclaimed
   updateStatus();
   if ($('.ol-lists')) $('.ol-lists').scrollTop = lScroll;
   if ($('#rbody')) $('#rbody').scrollTop = key == G.rkey && !G.scrollTop ? rScroll : 0;
@@ -686,7 +688,7 @@ function render() {
   if (G.over) {
     $('#ov').style.display = 'block';
     $('#ov').innerHTML =
-      `<div><h1>${G.log[0].slice(G.log[0].indexOf(' ') + 1)}</h1>` +
+      `<div><h1>${G.log[0].slice(G.log[0].indexOf(': ') + 2)}</h1>` +
       `<button class=on onclick="intro()">New game</button></div>`;
   }
 }
@@ -699,9 +701,13 @@ const SHORTCUTS = [
   ['Tab / Shift+Tab', 'Select your next / previous idle fleet'],
   ['F', 'Centre the map on your selection'],
   ['P', 'Open the selected world\u2019s production queue'],
-  ['R T D E L', 'Open or close Report, Research, Designs, Empire, Log'],
+  ['R T B E L', 'Open or close Report, Research, Designs, Empire, Log'],
+  ['W A S D / arrows', 'Pan the map'],
+  ['+ / \u2212', 'Zoom in / out'],
+  ['[ / ]', 'Previous / next tab of the right panel'],
   ['Ctrl+1\u20139', 'Give the selected fleet a number key (1\u20139 selects it, twice centres)'],
-  ['Right-click', 'Send the selected fleet there (Shift: preview the course)'],
+  ['Right-click', 'Send the selected fleet there'],
+  ['Shift + click', 'Preview the course, then click to send the fleet there'],
   ['Esc', 'Cancel, close, or deselect'],
 ];
 const shortcutList = () =>
@@ -711,7 +717,7 @@ function gameMenu() {
   const sp = G.speed || SPEED_DEFAULT;
   return (
     '<div><h1>Game</h1>' +
-    `<p class=mu>Turn ${G.turn} · pace: ships x${sp.ship}, growth x${sp.growth}, research x${sp.research}. The latest turn is always kept as "${AUTOSAVE}".</p>` +
+    `<p class=mu>${dateText(G.turn)} (turn ${G.turn}) · pace: ships x${sp.ship}, growth x${sp.growth}, research x${sp.research}. The latest turn is always kept as "${AUTOSAVE}".</p>` +
     `<p><input type=text id=svn placeholder="Save name" maxlength=40 value="${esc(G.saveName || '')}"><button data-a=dosave class=on>Save</button>` +
     `${G.saveMsg ? ` <span class=mu>${G.saveMsg}</span>` : ''}</p>` +
     '<h3>Saved games</h3>' + saveList() +
@@ -936,7 +942,20 @@ document.addEventListener('click', e => {
       G.fsel = g.id;
       if (a == 'scrapsel') orderScrap(g);
     } else return;
-  } else if (a == 'merge') {
+  } else if (a == 'splitall') {
+    // Second click: split every ship of the selected fleet into its own fleet.
+    if (!f) return;
+    if (G.confirmSplit != f.id) G.confirmSplit = f.id;
+    else {
+      G.confirmSplit = null;
+      // The fleet keeps one ship of its first class; every other ship leaves in a fleet of its own.
+      Object.keys(f.sh).forEach((d, j) => {
+        const keep = j == 0 ? 1 : 0;
+        while ((f.sh[d] || 0) > keep) splitFleet(f, { [d]: 1 });
+      });
+    }
+  } else if (a == 'splitno') G.confirmSplit = null;
+  else if (a == 'merge') {
     const g = G.fl.find(x => x.id == +v);
     if (f && g && samePlace(f, g)) mergeFleets(f, g);
   } else if (a == 'scrap') {
@@ -992,7 +1011,8 @@ document.addEventListener('input', e => {
     G.P[0].focus = +t.value;
     $('#fov').textContent = t.value + '%';
     updateResearch();
-  } else if (t.id.startsWith('sp-')) {
+  } else if (t.id == 'empname') INTRO.name = t.value;
+  else if (t.id.startsWith('sp-')) {
     // Start screen pace sliders.
     PACE_PICK[t.id.slice(3)] = +t.value;
     $('#' + t.id + 'v').textContent = 'x' + t.value;
@@ -1054,7 +1074,9 @@ addEventListener('resize', () => {
 //   Tab          select the next idle fleet (Shift+Tab: previous) and centre the map on it
 //   F            centre the map on the selection
 //   P            the selected world's production queue
-//   R T D E L    open or close a drawer: Report, Research (Tech), Designs, Empire, Log
+//   R T B E L    open or close a drawer: Report, Research (Tech), Designs (Blueprints), Empire, Log
+//   WASD/arrows  pan the map;  + / -  zoom in / out
+//   [ and ]      previous / next tab of the right panel
 //   Ctrl+1..9    give the selected fleet that number; 1..9 selects it, twice centres on it
 //   Esc          cancel picking a destination, close a drawer, summary or menu, or deselect
 // While a start screen, the game menu or a battle summary is showing, only Esc works.
@@ -1121,6 +1143,27 @@ addEventListener('keydown', e => {
     ctab('planet');
     G.ctab.planet = 'prod';
     return render();
+  }
+  // Pan (a quarter of the map area per press) and zoom (around the centre of the map area).
+  const pan = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] }[k.toLowerCase()];
+  if (pan) {
+    e.preventDefault();
+    const v = mapView($('#cv').getBoundingClientRect());
+    setCentre((G.cx == null ? GW / 2 : G.cx) + (pan[0] * v.w) / 4 / G.sc, (G.cy == null ? GH / 2 : G.cy) + (pan[1] * v.h) / 4 / G.sc);
+    return draw();
+  }
+  if (k == '+' || k == '=' || k == '-' || k == '_') {
+    const r = $('#cv').getBoundingClientRect();
+    const v = mapView(r);
+    return zoomAt(r.left + v.x, r.top + v.y, (G.z || 1) * (k == '-' || k == '_' ? 1 / 1.4 : 1.4));
+  }
+  // Right panel tabs.
+  if ((k == '[' || k == ']') && !G.drawer && G.focus != 'none') {
+    const tabs = [...document.querySelectorAll('#right .ctabs button')];
+    const i = tabs.findIndex(b => b.classList.contains('on'));
+    const next = tabs[(i + (k == ']' ? 1 : -1) + tabs.length) % tabs.length];
+    if (next) next.click();
+    return;
   }
   const d = DRAWERS.find(x => x[3].toLowerCase() == k);
   if (d) {

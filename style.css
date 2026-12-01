@@ -916,3 +916,63 @@ kbd {
   padding: 1px 7px;
   justify-self: start;
 }
+
+/* Setup: compact race picker (names on the left, details of the chosen race on the right) */
+.race-pick {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.race-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.race-list button {
+  margin: 0;
+  text-align: left;
+}
+.race-detail {
+  border: 1px solid var(--ln);
+  border-radius: 10px;
+  padding: 12px 14px;
+  min-height: 160px;
+}
+.race-detail b {
+  font-size: 18px;
+}
+.traits {
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .race-pick {
+    grid-template-columns: 1fr;
+  }
+}
+/* Empire name above the turn controls */
+.ol-name {
+  padding: 7px 10px 0;
+  font-weight: 600;
+  color: var(--p0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The right panel is colour-coded by whose world or fleet it shows */
+#right[data-owner='0'] {
+  border-color: color-mix(in srgb, var(--p0) 70%, var(--ln));
+  box-shadow: inset 0 3px 0 var(--p0);
+}
+#right[data-owner='1'] {
+  border-color: color-mix(in srgb, var(--p1) 70%, var(--ln));
+  box-shadow: inset 0 3px 0 var(--p1);
+}
+#right[data-owner='2'] {
+  border-color: color-mix(in srgb, var(--p2) 70%, var(--ln));
+  box-shadow: inset 0 3px 0 var(--p2);
+}
+#right[data-owner='-1'] {
+  box-shadow: inset 0 3px 0 var(--un);
+}

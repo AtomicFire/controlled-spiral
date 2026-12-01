@@ -265,6 +265,10 @@ const SAME_PLACE = 15;
 
 // Player names and colours (player 0 is you), and research field names.
 const NAMEP = ['You', 'Crimson League', 'Amber Pact'];
+// The year the game starts in; each turn is a month (see dateText in state.js).
+const START_YEAR = 2500;
+// Your empire's name if you don't choose one on the setup screen.
+const DEFAULT_EMPIRE = 'Terran Accord';
 const COL = ['--p0', '--p1', '--p2'];
 const FLD = { w: 'Weapons', p: 'Propulsion', a: 'Armor', e: 'Economy', s: 'Scanners', c: 'Electronic warfare', l: 'Logistics' };
 

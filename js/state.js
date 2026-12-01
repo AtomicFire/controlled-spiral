@@ -16,9 +16,13 @@ const reqt = r =>
     .map(([k, v]) => FLD[k] + ' ' + v)
     .join(', ');
 
+// Turns are months: turn 1 is January of START_YEAR. e.g. dateText(14) = "Feb 2501".
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dateText = t => MONTHS[(t - 1) % 12] + ' ' + (START_YEAR + Math.floor((t - 1) / 12));
+
 // Add a line to the game log (newest first, max 60).
 const log = m => {
-  G.log.unshift('T' + G.turn + ': ' + m);
+  G.log.unshift(dateText(G.turn) + ': ' + m);
   G.log.length = Math.min(G.log.length, 60);
 };
 
@@ -430,8 +434,9 @@ function className(P) {
   return free.length ? free[rr(0, free.length)] : 'Class ' + (P.ds.length + 1);
 }
 
-// Start a new game as race ri. speed = pace multipliers {ship, growth, research} (see SLOW).
-function newGame(ri, speed) {
+// Start a new game as race ri. speed = pace multipliers {ship, growth, research} (see SLOW);
+// name = your empire's name.
+function newGame(ri, speed, name) {
   const mk = (r, ai) => ({
     r: RACES[r],
     ai,
@@ -455,6 +460,7 @@ function newGame(ri, speed) {
   G = {
     turn: 1,
     speed: { ...SPEED_DEFAULT, ...(speed || {}) }, // game pace multipliers
+    empire: esc(name || DEFAULT_EMPIRE), // your empire's name
     cfg: { n: NPL }, // galaxy size
     pl: [], // planets
     fl: [], // fleets
@@ -492,6 +498,20 @@ function newGame(ri, speed) {
   };
 
   GAL = { arms: 2, turns: 0.6 + R() * 0.25, rot: R() * 2 * Math.PI };
+
+  // Races that start with better tech get it in their starting designs: the best engine,
+  // weapon, armor and scanner they can build replace the basic ones, and scouts fill their
+  // spare slot with a cloak if the race starts with cloaks.
+  G.P.forEach(P => {
+    const best = {
+      eng: bestPart(P, ['eng', 'ion', 'fus', 'warp'], 'th'),
+      beam: bestPart(P, ['beam', 'mis', 'rail', 'las', 'tor', 'plas'], 'dmg'),
+      arm: bestPart(P, ['arm', 'tri', 'neu'], 'hp'),
+      scan: bestPart(P, ['scan', 'scan2'], 'ns'),
+    };
+    P.ds.forEach(d => (d.s = d.s.map(k => best[k] || k)));
+    if (ok(P, PARTS.cloak.req)) P.ds[0].s.push('cloak');
+  });
 
   // The computer players' designs get class names, so intelligence on a class tells you more
   // than its hull. (Keys identify the AI's standard designs.)

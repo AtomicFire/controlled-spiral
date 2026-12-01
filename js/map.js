@@ -43,6 +43,7 @@ const mc = n => MAP_COL[n] || n;
 // a soft bright crest where each zone ends (identify yellow, detect orange, the same colours as
 // the distances on the card), and a thin darker band just outside the identify crest so it
 // stands out. SCAN_FRAMES frames cover one ripple's movement; a few shares are kept.
+const COV = {}; // offscreen canvas for the scan coverage layer
 const SCAN_FRAMES = 16;
 const SCAN_SPRITE = 320; // px
 const SCAN_CACHE = new Map();
@@ -340,6 +341,39 @@ function draw() {
   // (unlike the dotted territory borders). The exact distances are on the selection card.
   // Scanner range of the selection, shaded like a radial wave (see scanFrames). The frames are
   // pre-drawn, so each animation frame is just one scaled image.
+  // Scan coverage layer: every scanner you have, merged (overlaps don't get darker): orange where
+  // things are detected, yellow where they are identified.
+  if (L.scov) {
+    const cv = x.canvas;
+    if (!COV.cv) COV.cv = document.createElement('canvas');
+    if (COV.cv.width != cv.width || COV.cv.height != cv.height) {
+      COV.cv.width = cv.width;
+      COV.cv.height = cv.height;
+    }
+    const c = COV.cv.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const src = scanners(0);
+    const discs = (col, k) => {
+      c.fillStyle = col;
+      c.beginPath();
+      src.forEach(s => {
+        const R = s.r * (k ? s.fr : 1) * sc;
+        c.moveTo(X(s.x) + R, Y(s.y));
+        c.arc(X(s.x), Y(s.y), R, 0, 7);
+      });
+      c.fill();
+    };
+    discs(`rgb(${DETECT_RGB.join(',')})`, 0);
+    discs(`rgb(${IDENTIFY_RGB.join(',')})`, 1);
+    x.save();
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalAlpha = 0.13;
+    x.drawImage(COV.cv, 0, 0);
+    x.restore();
+  }
+
   const scanZone = (gx, gy, range, share) => {
     const frames = scanFrames(share);
     const i = Math.floor(((performance.now() / SCAN_PULSE_MS) % 1) * frames.length); // ripples drift outward
@@ -901,9 +935,18 @@ $('#cv').addEventListener('contextmenu', e => {
 });
 
 // Tap on the map: select a fleet, select a world, or set the selected fleet's destination.
+// Shift+click (while previewing a course) sends the selected fleet there, like a right-click.
 $('#cv').addEventListener('click', e => {
   hideMenu();
   if (!G || G.over) return;
+  if (e.shiftKey && G.focus == 'fleet' && fl() && !G.nc) {
+    const r = e.target.getBoundingClientRect();
+    const wx = (e.clientX - r.left - G.ox) / G.sc;
+    const wy = (e.clientY - r.top - G.oy) / G.sc;
+    const tgt = snapTarget({ x: wx, y: wy });
+    sendFleet(fl(), tgt.n ? tgt : null, wx, wy);
+    return render();
+  }
   if (G.nc) {
     // This "click" was the end of a drag.
     G.nc = 0;

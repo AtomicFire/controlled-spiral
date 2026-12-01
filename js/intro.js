@@ -1,7 +1,7 @@
 // Start screens: the title (with a slowly turning galaxy), game setup, saved games and
 // instructions. They're shown in the #ov overlay; INTRO.screen says which one.
 
-const INTRO = { screen: 'title', race: 0 };
+const INTRO = { screen: 'title', race: 0, name: '' };
 
 // Pace multipliers picked on the setup screen (kept between games).
 const PACE_PICK = { ...SPEED_DEFAULT };
@@ -28,7 +28,7 @@ function introAction(a, v) {
   else if (a == 'pickrace') {
     INTRO.race = +v;
     intro();
-  } else if (a == 'startgame') newGame(INTRO.race, PACE_PICK);
+  } else if (a == 'startgame') newGame(INTRO.race, PACE_PICK, INTRO.name.trim());
   else if (a == 'continue') {
     const latest = saveIndex()[0];
     if (latest) loadGame(latest.name);
@@ -44,7 +44,7 @@ function introTitle() {
     '<h1 class=title>Stellar Conflict Test</h1>' +
     '<div class=galframe><canvas id=galprev></canvas></div>' +
     '<div class=title-acts>' +
-    (latest ? `<button data-a=continue class=on title="Load ${esc(latest.name)}">Continue <span class=sub>${esc(latest.name)}, turn ${latest.turn}</span></button>` : '') +
+    (latest ? `<button data-a=continue class=on title="Load ${esc(latest.name)}">Continue <span class=sub>${esc(latest.name)}, ${dateText(latest.turn)}</span></button>` : '') +
     `<button data-a=intro data-v=setup class="${latest ? '' : 'on'}">New game</button>` +
     '<button data-a=intro data-v=saves>Saved games</button>' +
     '<button data-a=intro data-v=help>Instructions</button>' +
@@ -240,15 +240,45 @@ function introSetup(back) {
     '<details><summary class=mu>Game pace (x1 is the normal, slow pace; raise these to test quickly)</summary>' +
     slider('ship', 'Ship speed') + slider('growth', 'Population growth') + slider('research', 'Research') +
     '</details>' +
-    '<h3>Your race</h3><div class=races>' +
+    '<h3>Your empire</h3>' +
+    `<p><input type=text id=empname maxlength=28 placeholder="${DEFAULT_EMPIRE}" value="${esc(INTRO.name)}" aria-label="Empire name" style="width:100%;max-width:340px"></p>` +
+    '<h3>Your race</h3>' +
+    '<div class=race-pick><div class=race-list>' +
     RACES.map(
-      (r, i) =>
-        `<button class="r ${INTRO.race == i ? 'picked' : ''}" data-a=pickrace data-v=${i} aria-pressed=${INTRO.race == i}>` +
-        `<b>${r.n}</b><br><span class=mu>${r.note}</span></button>`
+      (r, i) => `<button class="${INTRO.race == i ? 'on' : ''}" data-a=pickrace data-v=${i} aria-pressed=${INTRO.race == i}>${r.n}</button>`
     ).join('') +
+    '</div>' +
+    `<div class=race-detail><b>${RACES[INTRO.race].n}</b><p>${RACES[INTRO.race].note}</p>${raceTraits(RACES[INTRO.race])}</div>` +
     '</div>' +
     `<p class=start-row><button data-a=startgame class=on>Start game as ${RACES[INTRO.race].n}</button></p>`
   );
+}
+
+// The ways race r differs from the default, as a short list for the setup screen.
+function raceTraits(r) {
+  const d = RACE_DEFAULTS;
+  const pct = (v, base, label, inverse) => {
+    if (v == base) return null;
+    const up = inverse ? v < base : v > base;
+    return `<span style="color:var(${up ? '--ok' : '--bad'})">${label} ${v > base ? '+' : '\u2212'}${Math.round(Math.abs(v / base - 1) * 100)}%</span>`;
+  };
+  const items = [
+    pct(r.rate, d.rate, 'Growth'),
+    pct(r.econ, d.econ, 'Goods'),
+    pct(r.atk, d.atk, 'Weapons'),
+    pct(r.mine, d.mine, 'Mining'),
+    pct(r.spd, d.spd, 'Ship speed'),
+    pct(r.scanR, d.scanR, 'Scanner range'),
+    pct(r.def, d.def, 'Defenses'),
+    pct(r.tol, d.tol, 'Habitability penalty', true),
+    r.cloak ? `<span style="color:var(--ok)">Stealth +${Math.round(r.cloak * 100)}%</span>` : null,
+    ...Object.entries(r.t0).map(([k, v]) => `<span style="color:var(--ok)">Starts at ${FLD[k]} ${v}</span>`),
+    r.startDef != d.startDef ? `<span style="color:var(--ok)">${r.startDef} starting defenses</span>` : null,
+    r.pop0 != d.pop0 ? `<span style="color:var(--bad)">${r.pop0}k starting people</span>` : null,
+    r.homeHab != d.homeHab ? `<span style="color:var(--bad)">Homeworld ${r.homeHab}% habitable</span>` : null,
+    r.colShips != d.colShips ? `<span style="color:var(--ok)">${r.colShips} colony ships</span>` : null,
+  ].filter(Boolean);
+  return items.length ? '<p class=traits>' + items.join(' \u00b7 ') + '</p>' : '';
 }
 
 // ---------- Saved games ----------
@@ -350,10 +380,11 @@ function introHelp(back) {
       'Controls',
       '<p>Drag to pan; scroll or pinch to zoom. Click a world or fleet on the map or in the list on the left to select it; its details and actions ' +
         'appear in the panel on the right. Click empty space or press <b>Esc</b> to deselect.</p>' +
-        '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there; hold <b>Shift</b> to preview the course first. ' +
+        '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there, or hold <b>Shift</b> to preview the course and click to confirm. ' +
         'Right-click a world with no fleet selected for a quick menu. The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left.</p>' +
         '<p>Keyboard: <b>Space</b> ends the turn, <b>Tab</b> selects your next idle fleet, <b>F</b> centres the map on your selection, ' +
-        '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>D</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
+        '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>B</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
+        '<b>W A S D</b> or the arrow keys pan, <b>+</b> and <b>\u2212</b> zoom, <b>[</b> and <b>]</b> switch the right panel\u2019s tabs, ' +
         '<b>Ctrl+1\u20139</b> gives the selected fleet a number key, and <b>Esc</b> cancels or deselects.</p>'
     ) +
     back

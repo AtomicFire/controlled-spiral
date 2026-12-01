@@ -11,7 +11,7 @@
 const DRAWERS = [
   ['rep', 'Report', 'Turn report', 'R', () => pRep()],
   ['res', 'Research', 'Research', 'T', () => pRes()],
-  ['design', 'Designs', 'Ship designs', 'D', () => pDesign()],
+  ['design', 'Designs', 'Ship designs', 'B', () => pDesign()], // B for blueprints (D pans the map)
   ['emp', 'Empire', 'Empire', 'E', () => pEmp()],
   ['log', 'Log', 'Log', 'L', () => pLog()],
 ];
@@ -40,8 +40,9 @@ function outliner() {
 
   // Turn controls. The alerts button always keeps its place, so nothing beside it moves.
   let s =
+    `<div class=ol-name title="Your empire">${G.empire || DEFAULT_EMPIRE}</div>` +
     '<div class=ol-top>' +
-    `<b class=turn>Turn ${G.turn}</b>` +
+    `<b class=turn title="Turn ${G.turn}">${dateText(G.turn)}</b>` +
     `<button data-a=drawer data-v=rep class="alerts ${alerts ? '' : 'none'}" title="${alerts} alerts and warnings (R)" ${alerts ? '' : 'tabindex=-1'}>⚠ ${alerts}</button>` +
     '<button data-a=menu title="Save, load, new game">☰</button>' +
     '<button data-a=end class="on endturn" title="End turn (Space)">End turn</button>' +
@@ -116,7 +117,8 @@ function toolsPanel() {
 function layerMenu() {
   if (!G.lyo) return '';
   const layers = [
-    ['scan', 'Scanner ranges'],
+    ['scan', 'Scanner range of the selection'],
+    ['scov', 'Scan coverage (all scanners)'],
     ['fleets', 'Fleets'],
     ['routes', 'Routes'],
     ['labels', 'Names'],
@@ -129,6 +131,17 @@ function layerMenu() {
 }
 
 // ---------- Right panel: drawer, or the selection's context panel ----------
+
+// Whose thing the right panel shows (for its colour): 0 = yours, 1 / 2 = a rival, -1 =
+// unclaimed or unknown, null = a drawer or nothing.
+function rightOwner() {
+  if (drawerDef()) return null;
+  const f = G.focus == 'fleet' && G.fl.find(x => x.id == G.fsel);
+  if (f) return f.o;
+  const p = G.focus != 'none' && G.pl[G.sel];
+  if (!p) return null;
+  return p.o == 0 ? 0 : p.k && p.k.o >= 0 ? p.k.o : -1;
+}
 
 function rightPanel() {
   const d = drawerDef();
@@ -212,7 +225,7 @@ function worldOverview(p) {
     else {
       s += kv('Owner', k.o < 0 ? 'Unclaimed' : `<span style="color:var(${COL[k.o]})">${NAMEP[k.o]}</span>`);
       if (k.o >= 0) s += kv('Population', k.pop != null ? `${k.approx ? 'about ' : ''}${k.pop}k` : '<span class=mu>unknown (scan it closer)</span>');
-      s += kv('Last seen', `turn ${k.t}`);
+      s += kv('Last seen', dateText(k.t));
     }
     s += intelList(G.pi[p.id]);
   }
@@ -316,6 +329,7 @@ function fleetPanel(f) {
 // Your fleet's ships: rename, a row per class (with how many to split off), split, scrap and merge.
 function fleetShips(f) {
   const P = G.P[0];
+  const t = fs(f);
   const canSplit = !moving(f);
   let s = `<p><input type=text id=fn value="${fname(f)}" maxlength=24 aria-label="Fleet name" style="width:100%"></p>`;
   s += Object.entries(f.sh)
@@ -329,6 +343,12 @@ function fleetShips(f) {
     .join('');
   if (canSplit) {
     s += '<p><button data-a=split>Split off selected</button><button data-a=scrapsel>Scrap selected</button></p>';
+    // Split every ship into its own fleet; asks for a second click first.
+    if (t.n > 1) {
+      s += G.confirmSplit == f.id
+        ? `<p><span class=bd>Split into ${t.n} separate fleets?</span> <button data-a=splitall class=on>Yes, split</button><button data-a=splitno>Cancel</button></p>`
+        : '<p><button data-a=splitall>Split into single ships\u2026</button></p>';
+    }
     const mates = G.fl.filter(g => g.o == 0 && g != f && samePlace(f, g));
     if (mates.length) {
       s += sec('Here with this fleet') +
