@@ -284,11 +284,12 @@ function pDesign() {
 function designRow(d, i, buttons) {
   const P = G.P[0];
   const t = ds(P, d);
+  // Icon on the left; name and buttons on the top line, stats and cost underneath.
   let s =
-    `<div class=row><span>${icon(d, 4)} ` +
-    `<input type=text class=dnm data-i=${i} value="${d.n}" maxlength=16 style="width:9em"> ` +
-    `<span class=mu>speed ${t.spd}, atk ${R0(t.atk)}, armor ${R0(t.hp)}${t.scan ? ', scan ' + t.scan + ' ly' : ''}` +
-    `${t.cloak ? ', stealth ' + R0(t.cloak * 100) + '%' : ''}</span> ${cf(t.cost)}</span><span>${buttons}</span></div>`;
+    `<div class=drow>${icon(d, 4)}<div class=dmain><div class=dtop>` +
+    `<input type=text class=dnm data-i=${i} value="${d.n}" maxlength=16><span class=dbtns>${buttons}</span></div>` +
+    `<div class=dstat><span class=mu>speed ${t.spd}, atk ${R0(t.atk)}, armor ${R0(t.hp)}${t.scan ? ', scan ' + t.scan + ' ly' : ''}` +
+    `${t.cloak ? ', stealth ' + R0(t.cloak * 100) + '%' : ''}</span> ${cf(t.cost)}</div></div></div>`;
   if (G.dsel == i) s += statGrid(shipStats(t, P));
   return s;
 }

@@ -1019,3 +1019,43 @@ kbd {
 .sg + .sg {
   margin-top: 8px;
 }
+/* Ship classes list (Designs drawer). */
+.drow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ln);
+}
+.drow > svg {
+  flex: none;
+}
+.dmain {
+  flex: 1;
+  min-width: 0;
+}
+.dtop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dtop .dnm {
+  flex: 1;
+  min-width: 5em;
+  width: auto;
+  margin: 0;
+}
+.dbtns {
+  display: flex;
+  gap: 3px;
+  flex: none;
+}
+.dbtns button {
+  margin: 0;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.dstat {
+  margin-top: 3px;
+  font-size: 13px;
+}
