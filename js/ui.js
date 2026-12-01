@@ -1078,6 +1078,18 @@ function render() {
 
 // ---------- Game menu: save, load, new game ----------
 
+// The keyboard shortcuts (handled by the keydown listener below), for the game menu.
+const SHORTCUTS = [
+  ['Space', 'End turn'],
+  ['Tab / Shift+Tab', 'Select your next / previous idle fleet'],
+  ['F', 'Centre the map on your selection'],
+  ['P', 'Open the selected world\u2019s production queue'],
+  ['R', 'Open or hide the turn report'],
+  ['Esc', 'Cancel, close, or deselect'],
+];
+const shortcutList = () =>
+  '<div class=keys>' + SHORTCUTS.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('') + '</div>';
+
 function gameMenu() {
   const sp = G.speed || SPEED_DEFAULT;
   return (
@@ -1086,6 +1098,7 @@ function gameMenu() {
     `<p><input type=text id=svn placeholder="Save name" maxlength=40 value="${esc(G.saveName || '')}"><button data-a=dosave class=on>Save</button>` +
     `${G.saveMsg ? ` <span class=mu>${G.saveMsg}</span>` : ''}</p>` +
     '<h3>Saved games</h3>' + saveList() +
+    '<h3>Keyboard shortcuts</h3>' + shortcutList() +
     '<p><button data-a=menux class=on>Back to the game</button><button data-a=newg>New game</button></p></div>'
   );
 }

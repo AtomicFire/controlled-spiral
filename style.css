@@ -680,3 +680,21 @@ a.wl:hover {
   border-top: 1px solid var(--ln);
   margin: 5px 0;
 }
+
+/* Keyboard shortcut list (game menu) */
+.keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 4px 0 12px;
+}
+kbd {
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--ln);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 1px 7px;
+  justify-self: start;
+}
