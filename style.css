@@ -1078,3 +1078,24 @@ kbd {
   flex: none;
   white-space: nowrap;
 }
+/* Small stat icons with a number (Empire > Worlds). */
+.sis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.si {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.si svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

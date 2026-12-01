@@ -425,6 +425,18 @@ function pEmp() {
   return tabs + { worlds: empWorlds, rivals: empRivals, tech: empTech }[cur]();
 }
 
+// Small line icons for world figures (16x16, drawn in the text colour), each with a tooltip.
+const STAT_ICONS = {
+  pop: '<circle cx="8" cy="5" r="2.6"/><path d="M3 14c0-3 2.2-5 5-5s5 2 5 5"/>',
+  goods: '<path d="M2.5 5.5 8 3l5.5 2.5v6L8 14l-5.5-2.5z"/><path d="M2.5 5.5 8 8l5.5-2.5M8 8v6"/>',
+  fac: '<path d="M2 14V7l3.5 2V7L9 9V4h3v10z"/><path d="M5 14v-2.5M8.5 14v-2.5"/>',
+  mine: '<path d="M3 6c2.5-3 7.5-3 10 0"/><path d="M8 4.5 4 14"/>',
+  def: '<path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/>',
+  scan: '<circle cx="8" cy="12" r="1.2"/><path d="M5 9.5a4 4 0 0 1 6 0M3 7a7.5 7.5 0 0 1 10 0"/>',
+};
+const statIcon = (k, v, title) =>
+  `<span class=si title="${title}"><svg viewBox="0 0 16 16">${STAT_ICONS[k]}</svg>${v}</span>`;
+
 function empWorlds() {
   const own = G.pl.filter(p => p.o == 0);
   const mf = G.fl.filter(f => f.o == 0);
@@ -441,7 +453,14 @@ function empWorlds() {
           '<span class=wq>' +
           (p.plan && p.plan.on ? '<span style="color:var(--ok)" title="A production plan keeps this queue topped up">auto-build</span>' : '<span class=mu>manual</span>') +
           ` · <b class="${p.q.length ? 'mu' : 'bd'}">${p.q.length ? p.q.length + ' queued' : 'IDLE'}</b></span></div>` +
-          `<div class="dstat mu">pop ${R0(p.pop)}k · goods ${res(p)} · ${p.fac} factor${p.fac == 1 ? 'y' : 'ies'}, ${p.mn} mine${p.mn == 1 ? '' : 's'}, ${p.def || 0} defense${p.def == 1 ? '' : 's'} · ${SCN[p.sc || 1].n} scanner</div></div>`
+          '<div class="dstat mu sis">' +
+          statIcon('pop', R0(p.pop) + 'k', 'Population') +
+          statIcon('goods', res(p), 'Goods per turn') +
+          statIcon('fac', p.fac, 'Factories') +
+          statIcon('mine', p.mn, 'Mines') +
+          statIcon('def', p.def || 0, 'Defenses') +
+          statIcon('scan', SCN[p.sc || 1].n, 'Planetary scanner') +
+          '</div></div>'
       )
       .join('')
   );
