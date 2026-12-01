@@ -203,10 +203,10 @@ function planEditor(p) {
   const armed = activeDesigns().filter(([, d]) => ds(P, d).atk > 0);
   const nums = [0, 1, 2, 3, 4, 5, 6].map(n => [n, n]);
   s +=
-    `<p class=mu>Keeps up to 2 items queued. Mines and factories come first (a mine before each factory), then the scanner, defenses, guard ships, then more mines and factories. Items you add yourself still count.</p>` +
+    `<p class=mu>Keeps up to 2 items queued. Mines and factories come first (a mine before each factory), then the scanner, defenses, guard ships, then more mines and factories, until every factory and mine slot is filled. Defenses can fill every slot too, which grows with the world. Items you add yourself still count.</p>` +
     `<p><label><input type=checkbox id=plon ${pl.on ? 'checked' : ''}> Plan active</label> ` +
     `<label><input type=checkbox id=plmf ${pl.mf ? 'checked' : ''}> Mines and factories (equal numbers, mine first)</label></p>` +
-    `<p><label><input type=checkbox id=plsc ${pl.scan ? 'checked' : ''}> Best scanner available (now ${SCN[bestScanner(P)].n})</label> Defenses: ${sel('pldf', nums, pl.defs || 0)} ` +
+    `<p><label><input type=checkbox id=plsc ${pl.scan ? 'checked' : ''}> Best scanner available (now ${SCN[bestScanner(P)].n})</label> Defenses: ${sel('pldf', [...nums, [10, 10], [20, 20], [-1, `all slots (${defCap(p)} now)`]], pl.defs || 0)} ` +
     `Guards: ${sel('plg', nums, pl.guards)} x ${sel('pld', armed.map(([i, d]) => [i, esc(d.n)]), pl.guardDesign)}</p>`;
   return s;
 }

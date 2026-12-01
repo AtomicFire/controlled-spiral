@@ -1079,7 +1079,7 @@ function applyPlan(p) {
     const mf = nextMF();
     const wantScan = pl.scan && bestScanner(P) > (p.sc || 1) && !queued('scan');
     const defs = p.def + queued('def');
-    const wantDef = defs < (pl.defs || 0) && defs < defCap(p);
+    const wantDef = defs < (pl.defs == -1 ? Infinity : pl.defs || 0) && defs < defCap(p); // -1: fill every slot
     const wantGuard = guardsHere + guardsQueued() < pl.guards;
     if (mf && early) q(p, mf);
     else if (wantScan) q(p, 'scan', bestScanner(P));
