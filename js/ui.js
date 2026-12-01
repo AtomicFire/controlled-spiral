@@ -425,7 +425,8 @@ function pEmp() {
   return tabs + { worlds: empWorlds, rivals: empRivals, tech: empTech }[cur]();
 }
 
-// Small line icons for world figures (16x16, drawn in the text colour), each with a tooltip.
+// Small line icons for figures (16x16, drawn in the text colour). Each shows with a tooltip
+// saying what it is (STAT_TIPS, plus any detail passed in).
 const STAT_ICONS = {
   pop: '<circle cx="8" cy="5" r="2.6"/><path d="M3 14c0-3 2.2-5 5-5s5 2 5 5"/>',
   goods: '<path d="M2.5 5.5 8 3l5.5 2.5v6L8 14l-5.5-2.5z"/><path d="M2.5 5.5 8 8l5.5-2.5M8 8v6"/>',
@@ -433,18 +434,49 @@ const STAT_ICONS = {
   mine: '<path d="M3 6c2.5-3 7.5-3 10 0"/><path d="M8 4.5 4 14"/>',
   def: '<path d="M8 2 13 4v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/>',
   scan: '<circle cx="8" cy="12" r="1.2"/><path d="M5 9.5a4 4 0 0 1 6 0M3 7a7.5 7.5 0 0 1 10 0"/>',
+  worlds: '<circle cx="8" cy="8" r="4"/><path d="M1.5 10.5c2-1.6 11-4.6 13-5"/>',
+  min: '<path d="M8 2 13 6.5 8 14 3 6.5z"/><path d="M3 6.5h10M8 2v12"/>',
+  fleet: '<path d="M8 2.5 12.5 13 8 10.5 3.5 13z"/>',
+  ships: '<path d="M5 3 8 10 5 8.5 2 10zM11 6l3 7-3-1.5L8 13z"/>',
+  cp: '<path d="M3 5l5 3 5-3M3 9l5 3 5-3"/>',
+  res: '<path d="M6 2h4M7 2v4.5L3 13h10L9 6.5V2"/><path d="M4.8 10h6.4"/>',
 };
-const statIcon = (k, v, title) =>
-  `<span class=si title="${title}"><svg viewBox="0 0 16 16">${STAT_ICONS[k]}</svg>${v}</span>`;
+// What each icon is, and a line explaining it (both shown in its tooltip).
+const STAT_TIPS = {
+  pop: ['Population', 'People on the world; they work factories and mines and grow over time'],
+  goods: ['Goods per turn', 'Made by factories and people; spent on production, and unused goods go to research'],
+  fac: ['Factories', 'Turn people and minerals into goods'],
+  mine: ['Mines', 'Dig up minerals each turn'],
+  def: ['Defenses', 'Fight attackers in orbit'],
+  scan: ['Planetary scanner', 'Sees fleets and worlds around it; higher levels see further'],
+  worlds: ['Worlds', 'Worlds you hold'],
+  min: ['Minerals in stock', 'Transition metals / noble metals / light elements, used to build'],
+  fleet: ['Fleets', 'Your fleets'],
+  ships: ['Ships', 'Ships in all your fleets'],
+  cp: ['Command points', 'Used / limit. Every warship needs some; more worlds, factories and Logistics research raise the limit'],
+  res: ['Research', 'Your research focus'],
+};
+const statTip = (k, detail) => `${STAT_TIPS[k][0]}${detail ? ': ' + detail : ''}\n${STAT_TIPS[k][1]}`;
+const svgIcon = k => `<svg class=sicon viewBox="0 0 16 16">${STAT_ICONS[k]}</svg>`;
+const statIcon = (k, v, detail) => `<span class=si title="${statTip(k, detail)}">${svgIcon(k)}${v}</span>`;
+// A label with its icon in front, for name/value rows.
+const iconLabel = (k, label, detail) => `<span class=si title="${statTip(k, detail)}">${svgIcon(k)}${label}</span>`;
 
 function empWorlds() {
   const own = G.pl.filter(p => p.o == 0);
   const mf = G.fl.filter(f => f.o == 0);
   const sum = f => own.reduce((a, p) => a + f(p), 0);
   return (
-    `<p>${own.length} worlds, ${R0(sum(p => p.pop))}k population, ${sum(res)} goods per turn. ` +
-    `Minerals (${MINERALS}) ${cf([0, 1, 2].map(k => sum(p => p.s[k])), 1, Math.floor)}. ` +
-    `${mf.length} fleets, ${mf.reduce((a, f) => a + fs(f).n, 0)} ships, ${cpUsed(0)} of ${cpCap(0)} command points.</p>` +
+    // Empire totals as icon figures (tooltips say what each is).
+    '<div class="sis esum">' +
+    statIcon('worlds', `${own.length}<span class=mu>/${WIN}</span>`, `${own.length} held; ${WIN} wins the game`) +
+    statIcon('pop', R0(sum(p => p.pop)) + 'k', 'all worlds') +
+    statIcon('goods', `<span class=r0>${sum(res)}</span>`, 'all worlds') +
+    statIcon('min', cf([0, 1, 2].map(k => sum(p => p.s[k])), 1, Math.floor)) +
+    statIcon('fleet', mf.length) +
+    statIcon('ships', mf.reduce((a, f) => a + fs(f).n, 0)) +
+    statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
+    '</div>' +
     own
       .map(
         p =>
@@ -454,12 +486,12 @@ function empWorlds() {
           (p.plan && p.plan.on ? '<span style="color:var(--ok)" title="A production plan keeps this queue topped up">auto-build</span>' : '<span class=mu>manual</span>') +
           ` · <b class="${p.q.length ? 'mu' : 'bd'}">${p.q.length ? p.q.length + ' queued' : 'IDLE'}</b></span></div>` +
           '<div class="dstat mu sis">' +
-          statIcon('pop', R0(p.pop) + 'k', 'Population') +
-          statIcon('goods', res(p), 'Goods per turn') +
-          statIcon('fac', p.fac, 'Factories') +
-          statIcon('mine', p.mn, 'Mines') +
-          statIcon('def', p.def || 0, 'Defenses') +
-          statIcon('scan', SCN[p.sc || 1].n, 'Planetary scanner') +
+          statIcon('pop', R0(p.pop) + 'k') +
+          statIcon('goods', res(p)) +
+          statIcon('fac', p.fac) +
+          statIcon('mine', p.mn) +
+          statIcon('def', p.def || 0) +
+          statIcon('scan', p.sc || 1, `level ${p.sc || 1}, ${SCN[p.sc || 1].n}`) +
           '</div></div>'
       )
       .join('')

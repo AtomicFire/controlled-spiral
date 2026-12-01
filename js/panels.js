@@ -36,7 +36,6 @@ function outliner() {
   const st = researchStats(P);
   const pts = st.perTurn * researchShare(P)[P.fld];
   const left = pts ? Math.ceil((rc(P.t[P.fld]) - P.rp[P.fld]) / pts) : null;
-  const cell = (l, v, t) => `<div title="${t}"><span>${l}</span>${v}</div>`;
 
   // Turn controls. The Report button turns red with a count when there are alerts.
   let s =
@@ -46,12 +45,13 @@ function outliner() {
     `<button data-a=drawer data-v=rep class="report ${alerts ? 'alerts' : ''}" title="This turn's report (R)${alerts ? `: ${alerts} alerts and warnings` : ''}">${alerts ? `⚠ Report <span class=cnt>${alerts}</span>` : 'Report'}</button>` +
     '<button data-a=end class="on endturn" title="End turn (Space)">End turn</button>' +
     '</div>' +
-    '<div class=ol-stats>' +
-    cell('Worlds', `${own.length}<span class=mu>/${WIN}</span>`, 'Worlds you hold / needed to win') +
-    cell('Goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'Goods made per turn') +
-    cell('CP', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`, 'Command points used / limit') +
-    cell(`${FLD[P.fld].split(' ')[0]} ${P.t[P.fld] + 1}`, left != null ? `${left}t` : '–', 'Research focus: turns to next level') +
-    `<div class=wide title="Minerals stockpiled (${MINERALS})" style="grid-column:1/-1"><span>Minerals</span>${cf([0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0)), 1, Math.floor)}</div>` +
+    '<div class="ol-stats sis">' +
+    statIcon('worlds', `${own.length}<span class=mu>/${WIN}</span>`, `${own.length} held; ${WIN} wins the game`) +
+    statIcon('goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'all worlds') +
+    statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
+    statIcon('res', `${FLD[P.fld].split(' ')[0]} ${P.t[P.fld] + 1}<span class=mu> ${left != null ? left + 't' : '–'}</span>`,
+      `focus on ${FLD[P.fld]}, level ${P.t[P.fld] + 1} in ${left != null ? left + ' turns' : '–'}`) +
+    statIcon('min', cf([0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0)), 1, Math.floor)) +
     '</div>';
 
   // Worlds: status flags first (queue empty, fighting), else population.
@@ -173,7 +173,7 @@ function worldPanel(p) {
     `<div class=rp-head><span class=dot style="background:${colour}"></span><b>${p.n}</b>${worldTag(p)}${closeX}</div>` +
     '<div class=rp-sub>';
   if (own) {
-    s += `${R0(p.pop)}k people · <span class=r0>${res(p)} goods</span> · ${cf(p.s, 1, Math.floor)}`;
+    s += `<span class=sis>${statIcon('pop', R0(p.pop) + 'k')}${statIcon('goods', `<span class=r0>${res(p)}</span>`)}${statIcon('min', cf(p.s, 1, Math.floor))}</span>`;
   } else {
     const who = owner > 0 ? `<span style="color:var(${COL[owner]})">${NAMEP[owner]}</span>` : k ? 'Unclaimed' : 'Not scanned yet';
     const pop = owner > 0 && k.pop != null ? ` · pop ${k.approx ? 'about ' : ''}${k.pop}k` : '';
@@ -204,19 +204,19 @@ function worldOverview(p) {
     const D = defStr(G.P[0]);
     s +=
       sec('People and output') +
-      kv('Population', `${R0(p.pop)}k <span class=mu>/ ${cap(p)}k</span>`) +
-      kv('Goods', `<span class=r0>${res(p)}</span> / turn` + (rf.goods >= 0.5 ? ` <span class=mu>(${R0(rf.goods)} refined)</span>` : '')) +
-      kv('Factories', idleText(p.fac, slots(p))) +
-      kv('Mines', idleText(p.mn, slots(p))) +
+      kv(iconLabel('pop', 'Population'), `${R0(p.pop)}k <span class=mu>/ ${cap(p)}k</span>`) +
+      kv(iconLabel('goods', 'Goods'), `<span class=r0>${res(p)}</span> / turn` + (rf.goods >= 0.5 ? ` <span class=mu>(${R0(rf.goods)} refined)</span>` : '')) +
+      kv(iconLabel('fac', 'Factories'), idleText(p.fac, slots(p))) +
+      kv(iconLabel('mine', 'Mines'), idleText(p.mn, slots(p))) +
       kv('Building', next) +
       (p.spare >= 1 ? kv('To research', `${Math.floor(p.spare)} unused goods last turn`) : '') +
       sec(`Minerals <span class=mu>(stock · per turn)</span>`) +
       RES.slice(1).map((n, k) => kv(`<span class=r${k + 1}>${n}</span>`, `${Math.floor(p.s[k])} <span class=mu>${(gain[k] - rf.take[k]) >= 0 ? '+' : ''}${(gain[k] - rf.take[k]).toFixed(1)}</span>`)).join('') +
       sec('Defense') +
-      kv('Defenses', `${p.def || 0} <span class=mu>/ ${defCap(p)} · ${defTier(G.P[0]).n}</span>`) +
+      kv(iconLabel('def', 'Defenses'), `${p.def || 0} <span class=mu>/ ${defCap(p)} · ${defTier(G.P[0]).n}</span>`) +
       kv('Attack / armor', `${R0((p.def || 0) * D.atk)} / ${R0((p.def || 0) * D.hp)}`) +
       sec('Scanner') +
-      kv(SCN[p.sc || 1].n, `detect <b class=detect>${R0(psr(p))} ly</b> · identify <b class=identify>${R0(psr(p) * scanShare(p))} ly</b>`);
+      kv(iconLabel('scan', `Level ${p.sc || 1} <span class=mu>${SCN[p.sc || 1].n}</span>`, `level ${p.sc || 1}, ${SCN[p.sc || 1].n}`), `detect <b class=detect>${R0(psr(p))} ly</b> · identify <b class=identify>${R0(psr(p) * scanShare(p))} ly</b>`);
   } else {
     const k = p.k;
     s += sec('What you know');
