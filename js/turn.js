@@ -32,17 +32,18 @@ function endTurn() {
   //            range moves with it); when there's none, resume any route it was on.
   //   'area':  defend a world or point (the post): chase enemies only inside the area, and go
   //            back to the post once the enemy is beaten or has left the area.
+  // Every empire's fleets can intercept (the AI sets it on its defenders; see aiDefend).
   G.fl
-    .filter(f => f.o == 0 && f.ic && !f.scrap)
+    .filter(f => f.ic && !f.scrap)
     .forEach(f => {
       const ic = f.ic;
       const centre = icCentre(f);
       const foe = G.fl
-        .filter(e => e.o != 0 && detFleet(e) > 0 && dist(e, centre) <= ic.r)
+        .filter(e => e.o != f.o && detFleet(e, f.o) > 0 && dist(e, centre) <= ic.r)
         .sort((a, b) => dist(a, f) - dist(b, f))[0];
       if (foe) {
         if (f.tgt != foe.id) {
-          evt('move', `${fname(f)} is moving to intercept a ${NAMEP[foe.o]} fleet.`, null, f.id);
+          if (f.o == 0) evt('move', `${fname(f)} is moving to intercept a ${NAMEP[foe.o]} fleet.`, null, f.id);
           if (ic.mode == 'fleet' && f.tgt == null && (f.dest != null || f.wp)) ic.resume = { dest: f.dest, wp: f.wp };
         }
         Object.assign(f, { tgt: foe.id, dest: null, wp: null });
