@@ -866,9 +866,9 @@ function topBar() {
     `<b class=turn>Turn ${G.turn}</b>` +
     // The Report button turns red with a warning symbol and count when there are alerts or
     // warnings this turn. It has a fixed width, so the Game and End turn buttons never move.
-    `<button data-a=scr data-v=rep class="report ${alerts ? 'alerts' : ''}" title="${alerts ? alerts + ' alerts and warnings this turn' : 'Turn report'}">` +
+    `<button data-a=scr data-v=rep class="report ${alerts ? 'alerts' : ''}" title="${alerts ? alerts + ' alerts and warnings this turn' : 'Turn report'} (R)">` +
     `${alerts ? `\u26a0 Report ${alerts}` : 'Report'}</button>` +
-    '<button data-a=menu>Game</button><button data-a=end class="on endturn">End turn</button>'
+    '<button data-a=menu title="Save, load or start a new game">Game</button><button data-a=end class="on endturn" title="End turn (Space)">End turn</button>'
   );
 }
 
@@ -902,7 +902,7 @@ function railPanel() {
     tool('zi', '+', 'Zoom in') +
     tool('zo', '−', 'Zoom out') +
     tool('zf', 'Fit', 'Show the whole galaxy') +
-    tool('zc', 'Centre', 'Centre on the selection') +
+    tool('zc', 'Centre', 'Centre on the selection (F)') +
     `<button data-a=lyo class="${G.lyo ? 'on' : ''}" title="Map layers">Layers</button>` +
     '<hr>' +
     SCREENS.filter(s => s[4] != 'top')
@@ -982,7 +982,7 @@ function worldCard(p) {
   const here = G.fl.filter(x => x.at == p.id && !moving(x) && (x.o == 0 || detFleet(x) > 0));
   if (here.length) s += '<p class=mu style="margin-top:6px">Fleets here:</p>' + here.slice(0, 4).map(x => `<div>${fleetButton(x)}</div>`).join('');
   s += '<p>' + `<button data-a=open data-v=planet:info>Details</button>`;
-  if (p.o == 0) s += `<button data-a=open data-v=planet:prod>Production</button>`;
+  if (p.o == 0) s += `<button data-a=open data-v=planet:prod title="Production (P)">Production</button>`;
   return s + '</p>';
 }
 
@@ -1422,15 +1422,62 @@ addEventListener('resize', () => {
   });
 });
 
-// Esc cancels picking a destination, or else deselects (closes the selection card), or closes
-// the battle summary / game menu. Ignored while typing in a text box.
+// Keyboard shortcuts (ignored while typing in a text box):
+//   Space  end turn
+//   Tab    select the next idle fleet (Shift+Tab: previous) and centre the map on it
+//   F      centre the map on the selection
+//   P      open the selected world's production queue
+//   R      open the turn report (or hide it if it's showing)
+//   Esc    cancel picking a destination, close the battle summary or game menu, or deselect
+// While a start screen, the game menu or a battle summary is showing, only Esc works.
 addEventListener('keydown', e => {
-  if (e.key != 'Escape' || !G || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-  if (G.bview != null) G.bview = null;
-  else if (G.menu) G.menu = false;
-  else if (G.arm) {
-    G.arm = false;
-    G.hover = null;
-  } else G.focus = 'none';
-  render();
+  if (!G || e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const k = e.key.length == 1 ? e.key.toLowerCase() : e.key;
+  const overlay = $('#ov').style.display == 'block' || G.bview != null;
+  if (k == 'Escape') {
+    if (G.bview != null) G.bview = null;
+    else if (G.menu) G.menu = false;
+    else if (overlay) return;
+    else if (G.arm) {
+      G.arm = false;
+      G.hover = null;
+    } else G.focus = 'none';
+    return render();
+  }
+  if (overlay || G.over) return;
+  if (k == ' ') {
+    e.preventDefault(); // don't also press whichever button has focus
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    return endTurn();
+  }
+  if (k == 'Tab') {
+    e.preventDefault();
+    const idle = G.fl.filter(f => f.o == 0 && !moving(f) && f.auto == null && !f.scrap && !f.ic).sort((a, b) => a.id - b.id);
+    if (!idle.length) return;
+    const i = idle.findIndex(f => f.id == G.fsel && G.focus == 'fleet');
+    const f = idle[(i + (e.shiftKey ? -1 : 1) + idle.length) % idle.length] || idle[0];
+    Object.assign(G, { fsel: f.id, focus: 'fleet', cx: f.x, cy: f.y });
+    if (G.tab == 'planet') G.tab = 'fleet';
+    return render();
+  }
+  if (k == 'f') {
+    const t = (G.focus == 'fleet' && G.fl.find(g => g.id == G.fsel)) || (G.focus != 'none' && G.pl[G.sel]);
+    if (!t) return;
+    Object.assign(G, { cx: t.x, cy: t.y, z: Math.max(G.z || 1, 2.5) });
+    return render();
+  }
+  if (k == 'p') {
+    // The selected world, or the world the selected fleet is at, if it's yours.
+    const f = G.focus == 'fleet' && G.fl.find(g => g.id == G.fsel);
+    const p = f ? (f.at != null ? G.pl[f.at] : null) : G.pl[G.sel];
+    if (!p || p.o != 0) return;
+    Object.assign(G, { sel: p.id, focus: 'planet', tab: 'planet', dOpen: true, scrollTop: true });
+    G.sub.planet = 'prod';
+    return render();
+  }
+  if (k == 'r') {
+    if (G.tab == 'rep' && detailOpen()) G.dOpen = false;
+    else Object.assign(G, { tab: 'rep', dOpen: true });
+    return render();
+  }
 });
