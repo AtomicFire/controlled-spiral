@@ -15,7 +15,7 @@
   --bad: #e5604d;
   --rs: #f2d64b;
   --fe: #e8894a;
-  --bo: #6db3ff;
+  --bo: #c58bff; /* violet, apart from the blue scan colours */
   --ge: #58d68d;
   --detect: #4678ff; /* scanner detect range (blue zone on the map; rivals' are red) */
   --identify: #9fd3ff; /* scanner identify range (pale blue zone) */
@@ -40,7 +40,7 @@
     --bad: #c0392b;
     --rs: #a38200;
     --fe: #b8560f;
-    --bo: #1b6fc4;
+    --bo: #7e3fbf;
     --ge: #1f9d55;
     --detect: #3730a3;
     --identify: #0369a1;
