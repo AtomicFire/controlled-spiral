@@ -689,7 +689,7 @@ function render() {
     $('#ov').style.display = 'block';
     $('#ov').innerHTML =
       `<div><h1>${G.log[0].slice(G.log[0].indexOf(': ') + 2)}</h1>` +
-      `<button class=on onclick="intro()">New game</button></div>`;
+      `<button class=on onclick="intro('title')">Main menu</button></div>`;
   }
 }
 
@@ -716,13 +716,13 @@ const shortcutList = () =>
 function gameMenu() {
   const sp = G.speed || SPEED_DEFAULT;
   return (
-    '<div><h1>Game</h1>' +
+    '<div><h1>Game menu</h1>' +
     `<p class=mu>${dateText(G.turn)} (turn ${G.turn}) · pace: ships x${sp.ship}, growth x${sp.growth}, research x${sp.research}. The latest turn is always kept as "${AUTOSAVE}".</p>` +
     `<p><input type=text id=svn placeholder="Save name" maxlength=40 value="${esc(G.saveName || '')}"><button data-a=dosave class=on>Save</button>` +
     `${G.saveMsg ? ` <span class=mu>${G.saveMsg}</span>` : ''}</p>` +
     '<h3>Saved games</h3>' + saveList() +
     '<h3>Keyboard shortcuts</h3>' + shortcutList() +
-    '<p><button data-a=menux class=on>Back to the game</button><button data-a=newg>New game</button></p></div>'
+    '<p><button data-a=menux class=on>Back to the game</button><button data-a=mainmenu title="Saves this turn as ${AUTOSAVE}, then goes to the main menu">Main menu</button></p></div>'
   );
 }
 
@@ -858,9 +858,11 @@ document.addEventListener('click', e => {
     G.menu = true;
     G.saveMsg = '';
   } else if (a == 'menux') G.menu = false;
-  else if (a == 'newg') {
+  else if (a == 'mainmenu') {
+    // Keep this turn's orders: Continue on the main menu reloads the autosave.
     G.menu = false;
-    return intro('setup');
+    saveGame(AUTOSAVE);
+    return intro('title');
   } else if (a == 'dosave') {
     const name = $('#svn').value;
     const err = saveGame(name);

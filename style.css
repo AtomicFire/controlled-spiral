@@ -133,9 +133,17 @@ canvas {
   padding: 7px 8px;
   border-bottom: 1px solid var(--ln);
 }
-.ol-top .turn {
-  margin-right: auto;
+.ol-name .turn {
+  margin-left: auto;
   white-space: nowrap;
+  color: var(--tx);
+}
+.ol-top .endturn {
+  margin-left: auto;
+}
+/* Nothing selected and no drawer open: no right panel, so the map is clear. */
+#right:empty {
+  display: none;
 }
 .ol-top button {
   margin: 0;
@@ -952,10 +960,15 @@ kbd {
 }
 /* Empire name above the turn controls */
 .ol-name {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
   padding: 7px 10px 0;
   font-weight: 600;
   color: var(--p0);
   white-space: nowrap;
+}
+.ol-name span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
