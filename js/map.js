@@ -20,7 +20,12 @@ function mapView(r) {
     if (right) b = Math.min(b, right.top - 6);
   } else {
     if (left) l = left.right + 8;
+    // Frame the map as if the right panel is always open, so selecting or deselecting (which
+    // shows or hides it) doesn't move or rescale the map. With it hidden, the map simply
+    // carries on into that space.
+    const rp = $('#right');
     if (right) rr2 = right.left - 8;
+    else if (rp) rr2 = r.width - (parseFloat(getComputedStyle(rp).width) || 400) - (parseFloat(getComputedStyle(rp).right) || 10) - 8;
   }
   const w = Math.max(100, rr2 - l);
   const h = Math.max(100, b - t);
