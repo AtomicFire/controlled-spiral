@@ -620,6 +620,28 @@ function scanners(o) {
   return out;
 }
 
+// Rival scanners as far as your intelligence goes, for the scan coverage layer: every world you
+// know a rival holds, assumed to have the best planetary scanner their known Scanners tech allows
+// (level 0 if you've no intelligence on it), and every rival fleet you can see now, with its
+// real sensors if you can identify it, otherwise basic sensors.
+function knownEnemyScanners() {
+  const src = scanners(0);
+  const out = [];
+  G.pl.forEach(p => {
+    const o = p.o > 0 && det(p.x, p.y) == 2 ? p.o : p.k && p.k.o > 0 ? p.k.o : 0;
+    if (!o) return;
+    const lv = G.rt[o] && G.rt[o].s ? G.rt[o].s.v : 0;
+    const best = SCN.filter((s, i) => i && (s.req || 0) <= lv).pop();
+    out.push({ x: p.x, y: p.y, r: best.r * (1 + 0.05 * lv) });
+  });
+  G.fl.forEach(f => {
+    if (f.o <= 0) return;
+    const d = detFleet(f, 0, src);
+    if (d) out.push({ x: f.x, y: f.y, r: d == 2 ? fleetScan(f) : SCAN_NONE * PASSIVE_SCAN });
+  });
+  return out;
+}
+
 // How well player o can see point (x, y): 0 = not at all, 1 = presence only, 2 = full detail.
 function detAt(o, x, y, src = scanners(o)) {
   let d = 0;

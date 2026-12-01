@@ -49,6 +49,7 @@ const mc = n => MAP_COL[n] || n;
 // the distances on the card), and a thin darker band just outside the identify crest so it
 // stands out. SCAN_FRAMES frames cover one ripple's movement; a few shares are kept.
 const COV = {}; // offscreen canvas for the scan coverage layer
+const ENEMY_PULSE_MS = 3000; // one fade in and out of the rival scan ranges
 const SCAN_FRAMES = 16;
 const SCAN_SPRITE = 320; // px
 const SCAN_CACHE = new Map();
@@ -97,7 +98,9 @@ function scanFrames(share) {
 const SCAN_PULSE_MS = 2500;
 const SCAN_FPS = 24;
 const scanShowing = () => {
-  if (!G || !G.ly || !G.ly.scan || G.over) return false;
+  if (!G || !G.ly || G.over) return false;
+  if (G.ly.scov) return true; // the coverage layer's rival ranges fade in and out
+  if (!G.ly.scan) return false;
   if (G.focus == 'fleet') return G.fl.some(f => f.id == G.fsel && f.o == 0);
   return G.focus != 'none' && G.pl[G.sel] && G.pl[G.sel].o == 0;
 };
@@ -375,6 +378,25 @@ function draw() {
     x.save();
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.globalAlpha = 0.13;
+    x.drawImage(COV.cv, 0, 0);
+    x.restore();
+
+    // Rival scanners you know of (see knownEnemyScanners), merged in red, slowly fading in and
+    // out so they read as estimates and stand apart from your own coverage.
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = mc('--bad');
+    c.beginPath();
+    knownEnemyScanners().forEach(s => {
+      const R = s.r * sc;
+      c.moveTo(X(s.x) + R, Y(s.y));
+      c.arc(X(s.x), Y(s.y), R, 0, 7);
+    });
+    c.fill();
+    x.save();
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalAlpha = 0.06 + 0.2 * (0.5 + 0.5 * Math.sin((2 * Math.PI * performance.now()) / ENEMY_PULSE_MS));
     x.drawImage(COV.cv, 0, 0);
     x.restore();
   }
