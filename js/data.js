@@ -250,6 +250,12 @@ const INTEL_PASSIVE = 0.1; // from a fleet scanning passively
 
 // Territory borders (map layer): see TERR_REACH and TERR_LEVEL in map.js.
 
+// Colony ships: you can have at most COLONY_LIMIT in service (more wait in the queue). A
+// colony ship armed with weapons is a troop ship and uses ARMED_COLONY_CP command points
+// whatever its hull.
+const COLONY_LIMIT = 3;
+const ARMED_COLONY_CP = 2;
+
 // Scrapping returns this share of a ship's cost to the world that dismantles it.
 const SCRAP_RETURN = 0.8;
 // Colony ships take their colonists from the building world, which must keep at least this many (k).

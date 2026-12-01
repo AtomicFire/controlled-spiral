@@ -628,12 +628,9 @@ button.flash {
 }
 
 /* Alerts button keeps its place when there are no alerts */
-#top .alerts {
-  min-width: 4.6em; /* room for up to 3 digits, so nothing beside it shifts */
+#top .report {
+  min-width: 8.2em; /* room for "⚠ Report 999", so nothing beside it shifts */
   font-variant-numeric: tabular-nums;
-}
-#top .alerts.none {
-  visibility: hidden;
 }
 /* "Couldn't add that" message and red flash */
 .notice {
@@ -662,4 +659,24 @@ a.wl {
 }
 a.wl:hover {
   color: var(--p0);
+}
+
+/* Map tooltip (fleet markers) */
+#tip {
+  position: fixed;
+  z-index: 4;
+  display: none;
+  pointer-events: none;
+  max-width: 340px;
+  background: color-mix(in srgb, var(--pn) 94%, transparent);
+  border: 1px solid var(--ln);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+#tip hr {
+  border: 0;
+  border-top: 1px solid var(--ln);
+  margin: 5px 0;
 }

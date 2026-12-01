@@ -159,7 +159,18 @@ const pace = k => ((G && G.speed && G.speed[k]) || 1) / SLOW;
 
 // Command points: player o's ships in service (colony hulls are exempt), and its limit.
 const cpUsed = o =>
-  G.fl.filter(f => f.o == o).reduce((a, f) => a + Object.entries(f.sh).reduce((b, [d, n]) => b + HULLS[G.P[o].ds[d].h].cp * n, 0), 0);
+  G.fl.filter(f => f.o == o).reduce((a, f) => a + Object.entries(f.sh).reduce((b, [d, n]) => b + shipCP(G.P[o], G.P[o].ds[d]) * n, 0), 0);
+
+// Command points one ship of design d uses: its hull's, except that an armed colony ship is a
+// troop ship and uses ARMED_COLONY_CP even on a colony hull.
+function shipCP(P, d) {
+  const t = ds(P, d);
+  return t.col > 0 && t.atk > 0 ? Math.max(ARMED_COLONY_CP, HULLS[d.h].cp) : HULLS[d.h].cp;
+}
+
+// Colony ships player o has in service (ships carrying colonists, counted one by one).
+const colonyShips = o =>
+  G.fl.filter(f => f.o == o).reduce((a, f) => a + Object.entries(f.sh).reduce((b, [d, n]) => b + (ds(G.P[o], G.P[o].ds[d]).col > 0 ? n : 0), 0), 0);
 // The limit: CP_BASE, plus CP_PER_WORLD per world held, plus 1 per CP_FACTORIES factories across
 // all worlds, plus CP_PER_LEVEL per Logistics level.
 const cpCap = o => {

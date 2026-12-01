@@ -4,7 +4,20 @@
 
 // Pixel-art SVG of design d at px pixels per cell: the hull silhouette, with weapons drawn
 // near the nose, engines near the tail, and other parts near the middle.
-function icon(d, px) {
+// A one-line summary of design d (of player P) for tooltips.
+function designTip(P, d) {
+  const t = ds(P, d);
+  const bits = [`attack ${R0(t.atk)}`, `armor ${R0(t.hp)}`, `speed ${t.spd} ly`, `evasion ${R0(evasion(t) * 100)}%`];
+  if (t.scan) bits.push(`scanner ${t.scan} ly`);
+  if (t.col) bits.push(`${t.col}k colonists`);
+  if (t.cloak) bits.push(`stealth ${R0(t.cloak * 100)}%`);
+  if (t.jm) bits.push('jammers');
+  const cp = shipCP(P, d);
+  if (cp) bits.push(`${cp} CP`);
+  return `${d.n ? d.n + ' (' + HULLS[d.h].n + ')' : HULLS[d.h].n}: ${bits.join(', ')}`;
+}
+
+function icon(d, px, P = G && G.P[0]) {
   const sh = SHAPES[d.h];
   const cells = [];
   sh.forEach((r, y) => [...r].forEach((c, x) => {
@@ -13,6 +26,7 @@ function icon(d, px) {
 
   let o =
     `<svg width='${8 * px}' height='${8 * px}' viewBox='0 0 8 8' shape-rendering='crispEdges' style='vertical-align:middle'>` +
+    (P && d.s && d.s.length ? `<title>${esc(designTip(P, d))}</title>` : '') +
     cells.map(([x, y]) => `<rect x='${x}' y='${y}' width='1' height='1' fill='var(--un)'/>`).join('');
 
   const ps = d.s.filter(k => PARTS[k] && PARTS[k].ic);
@@ -308,7 +322,7 @@ function planetProd(p) {
     `<button data-a=aq data-v=def>+ Defense (${defTier(P).n}) ${cf(DEF_COST)}</button>` +
     activeDesigns()
       .map(([i, d]) => {
-        const cp = HULLS[d.h].cp;
+        const cp = shipCP(P, d);
         return `<button data-a=aq data-v=ship data-i=${i}>${icon(d, 2.5)} + ${d.n} <span class=mu>${cp ? cp + ' CP' : ''}</span></button>`;
       })
       .join('') +
@@ -410,7 +424,7 @@ function fleetDetail(f) {
         : '';
       const dmg = dmgOf(f, d) / (u.hp * n);
       return (
-        `<div class=row><span>${icon(P.ds[d], 3)} ${n}x ${P.ds[d].n} ` +
+        `<div class=row><span>${icon(P.ds[d], 3, P)} ${n}x ${P.ds[d].n} ` +
         `<span class=mu>speed ${u.spd}, attack ${R0(u.atk)}, armor ${R0(u.hp)}</span>` +
         `${dmg > 0.005 ? ` <span class=bd>${R0(dmg * 100)}% damaged</span>` : ''}</span>${pick}</div>`
       );
@@ -833,7 +847,7 @@ function battleSummary(b) {
 
 // Screens shown in the detail panel: id, rail label, title, and the function that draws it.
 const SCREENS = [
-  ['rep', 'Report', 'Turn report', () => pRep()],
+  ['rep', 'Report', 'Turn report', () => pRep(), 'top'], // opened from the top bar, not the rail
   ['planet', 'World', 'World', () => pPlanet()],
   ['fleet', 'Fleets', 'Fleets', () => pFleet()],
   ['emp', 'Empire', 'Empire', () => pEmp()],
@@ -850,9 +864,10 @@ function topBar() {
   const alerts = latest ? latest.ev.filter(e => e.k == 'alert' || e.k == 'warn').length : 0;
   return (
     `<b class=turn>Turn ${G.turn}</b>` +
-    // The alerts button always takes its place (hidden when there are none), so the Game and End
-    // turn buttons never move.
-    `<button data-a=scr data-v=rep class="alerts ${alerts ? '' : 'none'}" title="Alerts and warnings this turn" ${alerts ? '' : 'tabindex=-1 aria-hidden=true'}>\u26a0 ${alerts || 0}</button>` +
+    // The Report button turns red with a warning symbol and count when there are alerts or
+    // warnings this turn. It has a fixed width, so the Game and End turn buttons never move.
+    `<button data-a=scr data-v=rep class="report ${alerts ? 'alerts' : ''}" title="${alerts ? alerts + ' alerts and warnings this turn' : 'Turn report'}">` +
+    `${alerts ? `\u26a0 Report ${alerts}` : 'Report'}</button>` +
     '<button data-a=menu>Game</button><button data-a=end class="on endturn">End turn</button>'
   );
 }
@@ -890,9 +905,9 @@ function railPanel() {
     tool('zc', 'Centre', 'Centre on the selection') +
     `<button data-a=lyo class="${G.lyo ? 'on' : ''}" title="Map layers">Layers</button>` +
     '<hr>' +
-    SCREENS.map(
-      ([k, l, t]) => `<button data-a=scr data-v=${k} title="${t}" class="${G.tab == k && detailOpen() ? 'on' : ''}">${l}</button>`
-    ).join('')
+    SCREENS.filter(s => s[4] != 'top')
+      .map(([k, l, t]) => `<button data-a=scr data-v=${k} title="${t}" class="${G.tab == k && detailOpen() ? 'on' : ''}">${l}</button>`)
+      .join('')
   );
 }
 

@@ -588,8 +588,8 @@ function knownPop(p) {
 
 // World names zoom thresholds: below LABEL_ZOOM_OWNED only key worlds (and the selection) are
 // named; from there all your and known rival worlds; from LABEL_ZOOM_ALL every world.
-const LABEL_ZOOM_OWNED = 1.8;
-const LABEL_ZOOM_ALL = 3;
+const LABEL_ZOOM_OWNED = 2.5;
+const LABEL_ZOOM_ALL = 4.2;
 
 // Place world names so they don't overlap each other, the worlds or the fleet markers. Each
 // name tries a few spots around its world (below-right first, opposite the fleet markers that
@@ -909,6 +909,39 @@ $('#cv').addEventListener('click', e => {
   render();
 });
 
+// ---------- Fleet tooltips ----------
+
+function fleetTip(f) {
+  const P = G.P[f.o];
+  const own = f.o == 0;
+  const full = own || detFleet(f) == 2;
+  const head = `<b style="color:${mc(COL[f.o])}">${own ? esc(fname(f)) : NAMEP[f.o] + ' fleet'}</b>`;
+  if (!full) return head + `<br>${shipCountText(f)}, ship types unknown`;
+  const lines = Object.entries(f.sh)
+    .filter(e => e[1] > 0)
+    .map(([d, n]) => `${n}\u00d7 ${esc(designTip(P, P.ds[d]))}`);
+  return head + '<br>' + lines.join('<br>');
+}
+
+function showTip(cx, cy, html) {
+  let t = $('#tip');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'tip';
+    document.body.appendChild(t);
+  }
+  t.innerHTML = html;
+  t.style.display = 'block';
+  const w = t.offsetWidth;
+  const h = t.offsetHeight;
+  t.style.left = Math.min(innerWidth - w - 8, cx + 14) + 'px';
+  t.style.top = Math.min(innerHeight - h - 8, cy + 14) + 'px';
+}
+const hideTip = () => {
+  const t = $('#tip');
+  if (t) t.style.display = 'none';
+};
+
 // Set zoom to z, keeping the galaxy point under screen position (sx, sy) where it is.
 // Zooming all the way out re-centres the map.
 function zoomAt(sx, sy, z) {
@@ -946,10 +979,24 @@ function setCentre(x, y) {
     if (!dr) draw();
   });
   cv.addEventListener('pointerleave', () => {
+    hideTip();
     if (G && G.hover) {
       G.hover = null;
       draw();
     }
+  });
+
+  // Hovering a fleet marker shows a tooltip: whose fleets they are and, as far as you can see,
+  // what's in them, one line per ship class.
+  cv.addEventListener('pointermove', e => {
+    if (!G || dr || e.pointerType != 'mouse') return hideTip();
+    const r = cv.getBoundingClientRect();
+    const mx = e.clientX - r.left;
+    const my = e.clientY - r.top;
+    const hit = G.fl.filter(f => f._x != null && Math.hypot(f._x - mx, f._y - my) < 10);
+    if (!hit.length) return hideTip();
+    const group = G.fl.filter(f => f._x == hit[0]._x && f._y == hit[0]._y);
+    showTip(e.clientX, e.clientY, group.map(fleetTip).join('<hr>'));
   });
 
   cv.addEventListener('pointerdown', e => {

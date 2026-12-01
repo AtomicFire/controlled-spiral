@@ -5,7 +5,10 @@ function endTurn() {
   G.ev = [];
 
   // Auto-scouts: first fly (passively) to the world they start exploring from; from there,
-  // scanning actively, visit the nearest world you haven't surveyed yet, one after another.
+  // scanning actively, visit unsurveyed worlds one after another, always the nearest to where
+  // the scout is now (so it works outward through its neighbourhood rather than jumping back
+  // toward its start). Worlds known to belong to a rival are skipped (unarmed ships don't
+  // linger there).
   G.fl
     .filter(f => f.o == 0 && f.auto != null && !moving(f))
     .forEach(f => {
@@ -15,9 +18,8 @@ function endTurn() {
         f.autoLive = true;
         f.scan = 'active';
       }
-      const t = G.pl
-        .filter(p => !surveyed(p) && p.o != 0 && !G.fl.some(g => g.o == 0 && g.dest == p.id))
-        .sort((a, b) => dist(a, c) - dist(b, c))[0];
+      const todo = G.pl.filter(p => !surveyed(p) && p.o != 0 && !(p.k && p.k.o > 0) && !G.fl.some(g => g.o == 0 && g.dest == p.id));
+      const t = todo.sort((a, b) => dist(a, f) - dist(b, f))[0];
       if (t) f.dest = t.id;
       else {
         setAuto(f, null);
@@ -93,6 +95,7 @@ function endTurn() {
     let tot = 0; // research points this turn
     const before = o == 0 ? unlocked(P) : null;
     const cpWaiting = []; // your ships held back by the command limit, reported together
+    const colonyWaiting = []; // your colony ships held back by the colony ship limit
     G.pl
       .filter(p => p.o == o)
       .forEach(p => {
@@ -138,7 +141,11 @@ function endTurn() {
             if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting for ${colonists}k colonists (the world needs ${colonists + MIN_POP_LEFT}k).`, p.id, null, null, 'prod');
             break;
           }
-          const cp = it.t == 'ship' ? HULLS[P.ds[it.d].h].cp : 0;
+          if (colonists && colonyShips(o) >= COLONY_LIMIT) {
+            if (o == 0) colonyWaiting.push(`${it.l} at ${p.n}`);
+            break;
+          }
+          const cp = it.t == 'ship' ? shipCP(P, P.ds[it.d]) : 0;
           if (cp && cpUsed(o) + cp > cpCap(o)) {
             if (o == 0) cpWaiting.push(`${it.l} at ${p.n}`);
             break;
@@ -174,6 +181,9 @@ function endTurn() {
         }
       });
 
+    if (colonyWaiting.length) {
+      evt('warn', `Colony ship limit reached (${COLONY_LIMIT} in service): ${colonyWaiting.join(', ')} will launch when one of your colony ships settles a world or is lost.`);
+    }
     if (cpWaiting.length) {
       evt('warn', `Waiting for command points (${cpUsed(0)} of ${cpCap(0)} used): ${cpWaiting.join(', ')}. These are paid for and will launch when there's room; research Logistics, colonise more worlds or scrap ships.`);
     }
