@@ -876,7 +876,8 @@ a.wl:hover {
 }
 
 /* Map tooltip (fleet markers) */
-#tip {
+#tip,
+#uitip {
   position: fixed;
   z-index: 4;
   display: none;
@@ -888,6 +889,10 @@ a.wl:hover {
   padding: 6px 10px;
   font-size: 13px;
   line-height: 1.4;
+}
+#uitip {
+  z-index: 20;
+  max-width: 300px;
 }
 #tip hr {
   border: 0;

@@ -1232,3 +1232,66 @@ addEventListener('keydown', e => {
     return render();
   }
 });
+
+// ---------- Tooltips ----------
+// The game draws its own tooltips for anything with a title (or an icon with an SVG <title>),
+// because some browsers and embedded views never show the native ones. The title is moved to
+// data-tt while hovered so the native tooltip doesn't show as well. The first line of a
+// multi-line tooltip is bold.
+{
+  const TT_DELAY = 350; // ms of hovering before it shows
+  let timer = null;
+  let cur = null;
+  let pos = [0, 0];
+  const box = () => {
+    let t = $('#uitip');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'uitip';
+      document.body.appendChild(t);
+    }
+    return t;
+  };
+  const hide = () => {
+    clearTimeout(timer);
+    if (cur && cur.dataset.tt != null) {
+      cur.setAttribute('title', cur.dataset.tt);
+      delete cur.dataset.tt;
+    }
+    cur = null;
+    box().style.display = 'none';
+  };
+  const show = (text, x, y) => {
+    const lines = text.split('\n').map(esc);
+    const t = box();
+    t.innerHTML = lines.length > 1 ? `<b>${lines[0]}</b><br>${lines.slice(1).join('<br>')}` : lines[0];
+    t.style.display = 'block';
+    t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 12)) + 'px';
+    t.style.top = (y + 18 + t.offsetHeight > innerHeight - 8 ? y - t.offsetHeight - 10 : y + 18) + 'px';
+  };
+  document.addEventListener('mouseover', e => {
+    if (!e.target.closest) return;
+    // The nearest element with a title, unless an icon with its own SVG <title> is nearer.
+    let el = e.target.closest('[title], [data-tt]');
+    const svg = e.target.closest('svg');
+    const st = svg && svg.querySelector(':scope > title');
+    if (st && (!el || el.contains(svg))) el = svg;
+    if (el == cur) return;
+    hide();
+    if (!el) return;
+    const text = el == svg ? st.textContent : el.getAttribute('title') || el.dataset.tt;
+    if (!text) return;
+    cur = el;
+    if (el.hasAttribute('title')) {
+      el.dataset.tt = el.getAttribute('title');
+      el.removeAttribute('title');
+    }
+    timer = setTimeout(() => cur == el && el.isConnected && show(text, pos[0], pos[1]), TT_DELAY);
+  });
+  document.addEventListener('mousemove', e => (pos = [e.clientX, e.clientY]), { passive: true });
+  document.addEventListener('mousedown', hide, true);
+  document.addEventListener('wheel', hide, { passive: true });
+  document.addEventListener('keydown', hide, true);
+  // Re-rendering replaces the hovered element, so check it's still there.
+  setInterval(() => cur && !cur.isConnected && hide(), 300);
+}
