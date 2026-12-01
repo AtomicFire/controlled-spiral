@@ -1059,3 +1059,22 @@ kbd {
   margin-top: 3px;
   font-size: 13px;
 }
+/* Empire > Worlds rows. */
+.wrow {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ln);
+}
+.wrow .dtop button {
+  margin: 0;
+}
+.wtag {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wq {
+  flex: none;
+  white-space: nowrap;
+}

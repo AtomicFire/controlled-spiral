@@ -436,10 +436,12 @@ function empWorlds() {
     own
       .map(
         p =>
-          `<div class=row><span><button data-a=pl data-v=${p.id}>${p.n}</button>${worldTag(p)}</span>` +
-          `<span class=mu>pop ${R0(p.pop)}k, goods ${res(p)}, F${p.fac} M${p.mn} D${p.def || 0}, ${SCN[p.sc || 1].n}</span>` +
+          // Name, tags and queue state on the top line; figures underneath.
+          `<div class=wrow><div class=dtop><button data-a=pl data-v=${p.id}>${p.n}</button><span class=wtag>${worldTag(p)}</span>` +
+          '<span class=wq>' +
           (p.plan && p.plan.on ? '<span style="color:var(--ok)" title="A production plan keeps this queue topped up">auto-build</span>' : '<span class=mu>manual</span>') +
-          `<b class="${p.q.length ? 'mu' : 'bd'}">${p.q.length ? p.q.length + ' queued' : 'IDLE'}</b></div>`
+          ` · <b class="${p.q.length ? 'mu' : 'bd'}">${p.q.length ? p.q.length + ' queued' : 'IDLE'}</b></span></div>` +
+          `<div class="dstat mu">pop ${R0(p.pop)}k · goods ${res(p)} · ${p.fac} factor${p.fac == 1 ? 'y' : 'ies'}, ${p.mn} mine${p.mn == 1 ? '' : 's'}, ${p.def || 0} defense${p.def == 1 ? '' : 's'} · ${SCN[p.sc || 1].n} scanner</div></div>`
       )
       .join('')
   );
