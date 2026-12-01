@@ -365,7 +365,7 @@ function introHelp(back) {
         'within the inner zone they also <b class=identify>identify</b> them, revealing what they are. ' +
         'Cloaks shrink the distance at which enemies can spot your ships, and jammers make them harder to identify. ' +
         'Scanning actively reaches further but makes your fleet easier to spot. ' +
-        'The <b>Scan coverage (intel)</b> map layer (under Layers) shows everywhere you can see, and in <b style="color:var(--bad)">red</b> how far your rivals can probably see, estimated from what you know of their worlds, fleets and Scanners tech.</p>',
+        'The <b>Scan coverage (intel)</b> map layer (under Layers) shows, fading in and out, everywhere you can see, and in <b style="color:var(--bad)">red</b> how far your rivals can probably see, estimated from what you know of their worlds, fleets and Scanners tech.</p>',
       ILLO.scan
     ) +
     sec('Territory', '<p>Each world claims the space around it, and nearby worlds merge into larger regions, shown with dotted borders.</p>', ILLO.territory) +
