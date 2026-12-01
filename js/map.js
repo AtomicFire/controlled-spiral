@@ -635,13 +635,16 @@ function draw() {
   G.bat
     .filter(b => b.t == G.turn && b.planet == null)
     .forEach(b => extraBoxes.push([X(b.x) - 11, Y(b.y) - 11, X(b.x) + 11, Y(b.y) + 11]));
+  // Scale bar, just under the map controls (or, when they're hidden on phones, in the
+  // bottom-right corner of the map area). Its length is picked so the bar stays between about
+  // 40 and 110 pixels whatever the zoom. World names keep clear of it.
+  const ly = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].filter(n => n * sc <= 110).pop() || 5;
+  const tools = $('#tools').offsetParent && $('#tools').getBoundingClientRect();
+  const bx = tools ? tools.left - r.left + 1 : v.x + v.w / 2 - ly * sc - 8;
+  const by = tools ? tools.bottom - r.top + 22 : v.y + v.h / 2 - 6;
+  extraBoxes.push([bx - 2, by - 18, bx + Math.max(ly * sc, 50) + 2, by + 3]);
   placeLabels(x, labels, pr, groups, extraBoxes);
 
-  // Scale bar, in the bottom-right corner of the map area. Its length is picked so the bar stays
-  // between about 40 and 110 pixels whatever the zoom.
-  const ly = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].filter(n => n * sc <= 110).pop() || 5;
-  const bx = v.x + v.w / 2 - ly * sc - 8;
-  const by = v.y + v.h / 2 - 6;
   x.strokeStyle = mc('--mu');
   x.fillStyle = mc('--mu');
   x.lineWidth = 2;

@@ -147,16 +147,15 @@ canvas {
 }
 .ol-top button {
   margin: 0;
-  padding: 4px 8px;
+  padding: 4px 7px;
+  white-space: nowrap;
 }
-.alerts {
-  color: var(--bad);
-  border-color: var(--bad);
-  min-width: 3.4em;
+.report {
   font-variant-numeric: tabular-nums;
 }
-.alerts.none {
-  visibility: hidden;
+.report.alerts {
+  color: var(--bad);
+  border-color: var(--bad);
 }
 .ol-stats {
   display: grid;
@@ -988,4 +987,8 @@ kbd {
 }
 #right[data-owner='-1'] {
   box-shadow: inset 0 3px 0 var(--un);
+}
+.report .cnt {
+  margin-left: 1px;
+  font-size: 12px;
 }

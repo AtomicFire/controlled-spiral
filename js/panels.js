@@ -38,12 +38,12 @@ function outliner() {
   const left = pts ? Math.ceil((rc(P.t[P.fld]) - P.rp[P.fld]) / pts) : null;
   const cell = (l, v, t) => `<div title="${t}"><span>${l}</span>${v}</div>`;
 
-  // Turn controls. The alerts button always keeps its place, so nothing beside it moves.
+  // Turn controls. The Report button turns red with a count when there are alerts.
   let s =
     `<div class=ol-name><span title="Your empire">${G.empire || DEFAULT_EMPIRE}</span><b class=turn title="Turn ${G.turn}">${dateText(G.turn)}</b></div>` +
     '<div class=ol-top>' +
     '<button data-a=menu class=menubtn title="Game menu: save, load, keyboard shortcuts, main menu">☰ Menu</button>' +
-    `<button data-a=drawer data-v=rep class="alerts ${alerts ? '' : 'none'}" title="${alerts} alerts and warnings (R)" ${alerts ? '' : 'tabindex=-1'}>⚠ ${alerts}</button>` +
+    `<button data-a=drawer data-v=rep class="report ${alerts ? 'alerts' : ''}" title="This turn's report (R)${alerts ? `: ${alerts} alerts and warnings` : ''}">${alerts ? `⚠ Report <span class=cnt>${alerts}</span>` : 'Report'}</button>` +
     '<button data-a=end class="on endturn" title="End turn (Space)">End turn</button>' +
     '</div>' +
     '<div class=ol-stats>' +
