@@ -303,13 +303,63 @@ function designRow(d, i, buttons) {
   return s;
 }
 
+// Like-for-like part upgrades: each family from weakest to strongest. A design's part is
+// swapped for the strongest unlocked part of its own family (beams stay beams, and so on).
+const PART_FAMILIES = [
+  ['eng', 'ion', 'fus', 'warp'],
+  ['beam', 'las'],
+  ['mis', 'tor'],
+  ['rail', 'plas'],
+  ['arm', 'tri', 'neu'],
+  ['shd', 'dfl'],
+  ['jam', 'jam2'],
+  ['cloak', 'cloak2'],
+  ['col', 'hab'],
+  ['scan', 'scan2'],
+];
+function upgradePart(P, k) {
+  const fam = PART_FAMILIES.find(f => f.includes(k));
+  if (!fam) return k;
+  const better = fam.slice(fam.indexOf(k)).filter(x => ok(P, PARTS[x].req));
+  return better[better.length - 1];
+}
+// Design d with its parts upgraded, or null if nothing better is unlocked.
+function upgradedParts(P, d) {
+  const s = d.s.map(k => upgradePart(P, k));
+  return s.some((k, i) => k != d.s[i]) ? s : null;
+}
+// "2x Engine to Ion drive, Beam to Heavy laser" for a tooltip.
+function upgradeText(d, s) {
+  const swaps = {};
+  d.s.forEach((k, i) => {
+    if (k != s[i]) {
+      const key = PARTS[k].n + ' to ' + PARTS[s[i]].n;
+      swaps[key] = (swaps[key] || 0) + 1;
+    }
+  });
+  return Object.entries(swaps).map(([t, n]) => (n > 1 ? n + 'x ' : '') + t).join(', ');
+}
+
 function designList() {
+  const P = G.P[0];
+  const upgradable = activeDesigns().filter(([, d]) => upgradedParts(P, d));
   return (
-    '<p class=mu>Rename a class by editing its name. Edit changes its parts. Archived classes are hidden from production.</p>' +
+    '<p class=mu>Rename a class by editing its name. Edit changes its parts. Archived classes are hidden from production. ' +
+    'Upgrade swaps parts for the best of the same kind you\u2019ve researched (classes with ships in service get a new version).</p>' +
+    '<p><button data-a=dnew class=on>+ New class</button>' +
+    (upgradable.length ? `<button data-a=dupall title="${upgradable.map(([, d]) => d.n).join(', ')}">Upgrade all (${upgradable.length})</button>` : '') +
+    '</p>' +
     activeDesigns()
-      .map(([i, d]) =>
-        designRow(d, i, `<button data-a=dsel data-v=${i} class="${G.dsel == i ? 'on' : ''}">Details</button><button data-a=dedit data-v=${i}>Edit</button><button data-a=arch data-v=${i}>Archive</button>`)
-      )
+      .map(([i, d]) => {
+        const up = upgradedParts(P, d);
+        return designRow(
+          d,
+          i,
+          `<button data-a=dsel data-v=${i} class="${G.dsel == i ? 'on' : ''}">Details</button><button data-a=dedit data-v=${i}>Edit</button>` +
+            (up ? `<button data-a=dup data-v=${i} class=upg title="Upgrade: ${upgradeText(d, up)}">Upgrade</button>` : '') +
+            `<button data-a=arch data-v=${i}>Archive</button>`
+        );
+      })
       .join('')
   );
 }
@@ -1077,6 +1127,17 @@ document.addEventListener('click', e => {
     const d = P.ds[+v];
     G.dr = { h: d.h, s: [...d.s], edit: +v };
     G.sub.design = 'new';
+  } else if (a == 'dnew') {
+    G.dr = { h: 1, s: ['eng', 'beam', 'arm', 'none'] };
+    G.sub.design = 'new';
+  } else if (a == 'dup' || a == 'dupall') {
+    // Upgrade one class, or every class that can be, to the best parts of the same kinds.
+    const list = a == 'dup' ? [+v] : activeDesigns().map(([i]) => i);
+    list.forEach(i => {
+      const d = P.ds[i];
+      const s = upgradedParts(P, d);
+      if (s) updateDesign(P, i, d.n, d.h, s);
+    });
   } else if (a == 'dcancel') {
     G.dr = { h: 1, s: ['eng', 'beam', 'arm', 'none'] };
     G.sub.design = 'list';
