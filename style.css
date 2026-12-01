@@ -17,8 +17,8 @@
   --fe: #e8894a;
   --bo: #6db3ff;
   --ge: #58d68d;
-  --detect: #ff6a3d; /* scanner detect range (red-orange zone on the map) */
-  --identify: #ffe14d; /* scanner identify range (yellow zone) */
+  --detect: #4678ff; /* scanner detect range (blue zone on the map; rivals' are red) */
+  --identify: #9fd3ff; /* scanner identify range (pale blue zone) */
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -42,8 +42,8 @@
     --fe: #b8560f;
     --bo: #1b6fc4;
     --ge: #1f9d55;
-    --detect: #c2410c;
-    --identify: #a16207;
+    --detect: #3730a3;
+    --identify: #0369a1;
   }
 }
 

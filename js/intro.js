@@ -300,8 +300,8 @@ const ILLO = {
     '<g fill="#8a94c0" font-size=10 text-anchor=middle><text x=25 y=50>yours</text><text x=80 y=50>rival</text><text x=135 y=50>habitable</text><text x=190 y=50>unknown</text></g></svg>',
   scan:
     '<svg viewBox="0 0 220 120" class=illo role=img aria-label="Scanner zones: detect (outer) and identify (inner)">' +
-    '<defs><radialGradient id=ig><stop offset="0" stop-color="#ffe14d" stop-opacity=".12"/><stop offset=".85" stop-color="#ffe14d" stop-opacity=".08"/><stop offset="1" stop-color="#ffe14d" stop-opacity=".3"/></radialGradient>' +
-    '<radialGradient id=dg><stop offset=".4" stop-color="#ff6a3d" stop-opacity=".04"/><stop offset=".92" stop-color="#ff6a3d" stop-opacity=".05"/><stop offset="1" stop-color="#ff6a3d" stop-opacity=".35"/></radialGradient></defs>' +
+    '<defs><radialGradient id=ig><stop offset="0" stop-color="#9fd3ff" stop-opacity=".12"/><stop offset=".85" stop-color="#9fd3ff" stop-opacity=".08"/><stop offset="1" stop-color="#9fd3ff" stop-opacity=".3"/></radialGradient>' +
+    '<radialGradient id=dg><stop offset=".4" stop-color="#4678ff" stop-opacity=".04"/><stop offset=".92" stop-color="#4678ff" stop-opacity=".05"/><stop offset="1" stop-color="#4678ff" stop-opacity=".35"/></radialGradient></defs>' +
     '<circle cx=110 cy=60 r=55 fill="url(#dg)"/><circle cx=110 cy=60 r=24 fill="url(#ig)"/><circle cx=110 cy=60 r=4 fill="#4fd1c5"/></svg>',
   territory:
     '<svg viewBox="0 0 220 90" class=illo role=img aria-label="Territory">' +

@@ -37,19 +37,19 @@ function mapView(r) {
 const MAP_COL = {
   '--tx': '#dfe6ff', '--mu': '#8a94c0', '--un': '#6b76a8', '--ok': '#58d68d', '--bad': '#e5604d',
   '--rs': '#f2d64b', '--p0': '#4fd1c5', '--p1': '#f6ad55', '--p2': '#fc6f8f',
-  '--detect': '#ff6a3d', '--identify': '#ffe14d',
+  '--detect': '#4678ff', '--identify': '#9fd3ff',
 };
 // The scan zone colours as [r, g, b] (matching --detect and --identify).
-const DETECT_RGB = [255, 106, 61];
-const IDENTIFY_RGB = [255, 225, 77];
+const DETECT_RGB = [70, 120, 255];
+const IDENTIFY_RGB = [159, 211, 255];
 const mc = n => MAP_COL[n] || n;
 
 // Pre-drawn frames of a scanner's range for an identify share: faint ripples spreading outward,
-// a soft bright crest where each zone ends (identify yellow, detect orange, the same colours as
+// a soft bright crest where each zone ends (identify pale blue, detect blue, the same colours as
 // the distances on the card), and a thin darker band just outside the identify crest so it
 // stands out. SCAN_FRAMES frames cover one ripple's movement; a few shares are kept.
 const COV = {}; // offscreen canvas for the scan coverage layer
-const COV_PULSE_MS = 3000; // one fade in and out of the scan coverage layer
+const COV_PULSE_MS = 6000; // one fade in and out of the scan coverage layer
 const SCAN_FRAMES = 16;
 const SCAN_SPRITE = 320; // px
 const SCAN_CACHE = new Map();
@@ -349,8 +349,8 @@ function draw() {
   // (unlike the dotted territory borders). The exact distances are on the selection card.
   // Scanner range of the selection, shaded like a radial wave (see scanFrames). The frames are
   // pre-drawn, so each animation frame is just one scaled image.
-  // Scan coverage layer: every scanner you have, merged (overlaps don't get darker): orange where
-  // things are detected, yellow where they are identified. It slowly fades in and out, like the
+  // Scan coverage layer: every scanner you have, merged (overlaps don't get darker): blue where
+  // things are detected, pale blue where they are identified. It slowly fades in and out, like the
   // rival ranges below.
   const pulse = 0.5 + 0.5 * Math.sin((2 * Math.PI * performance.now()) / COV_PULSE_MS);
   if (L.scov) {
