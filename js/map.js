@@ -97,17 +97,20 @@ function scanFrames(share) {
 // at all otherwise, or when the page is hidden).
 const SCAN_PULSE_MS = 2500;
 const SCAN_FPS = 24;
-const scanShowing = () => {
-  if (!G || !G.ly || G.over) return false;
-  if (G.ly.scov) return true; // the coverage layer's rival ranges fade in and out
-  if (!G.ly.scan) return false;
+const selScanShowing = () => {
+  if (!G || !G.ly || !G.ly.scan || G.over) return false;
   if (G.focus == 'fleet') return G.fl.some(f => f.id == G.fsel && f.o == 0);
   return G.focus != 'none' && G.pl[G.sel] && G.pl[G.sel].o == 0;
 };
+// Frames per second needed: the selection's moving ripples need SCAN_FPS; the coverage layer's
+// slow fade is fine at a lower rate; otherwise nothing animates.
+const COV_FPS = 12;
+const animFps = () => (selScanShowing() ? SCAN_FPS : G && G.ly && G.ly.scov && !G.over ? COV_FPS : 0);
 {
   let last = 0;
   const tick = now => {
-    if (now - last >= 1000 / SCAN_FPS && !document.hidden && scanShowing()) {
+    const fps = animFps();
+    if (fps && now - last >= 1000 / fps && !document.hidden) {
       last = now;
       draw();
     }
@@ -354,51 +357,49 @@ function draw() {
   // rival ranges below.
   const pulse = 0.5 + 0.5 * Math.sin((2 * Math.PI * performance.now()) / COV_PULSE_MS);
   if (L.scov) {
+    // The merged discs are drawn into two offscreen canvases (yours, rivals') only when the view
+    // or the game changes; each animation frame just draws them with the pulsing alpha.
     const cv = x.canvas;
-    if (!COV.cv) COV.cv = document.createElement('canvas');
-    if (COV.cv.width != cv.width || COV.cv.height != cv.height) {
-      COV.cv.width = cv.width;
-      COV.cv.height = cv.height;
-    }
-    const c = COV.cv.getContext('2d');
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, cv.width, cv.height);
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const src = scanners(0);
-    const discs = (col, k) => {
-      c.fillStyle = col;
-      c.beginPath();
-      src.forEach(s => {
-        const R = s.r * (k ? s.fr : 1) * sc;
-        c.moveTo(X(s.x) + R, Y(s.y));
-        c.arc(X(s.x), Y(s.y), R, 0, 7);
+    const key = [cv.width, cv.height, G.ox.toFixed(1), G.oy.toFixed(1), sc, G.turn, G.fl.length, G.pl.filter(p => p.o == 0).length].join('|');
+    if (COV.key != key) {
+      COV.key = key;
+      const layer = (name, fill) => {
+        if (!COV[name]) COV[name] = document.createElement('canvas');
+        const k = COV[name];
+        if (k.width != cv.width || k.height != cv.height) {
+          k.width = cv.width;
+          k.height = cv.height;
+        }
+        const c = k.getContext('2d');
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, cv.width, cv.height);
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        fill(c);
+      };
+      const discs = (c, list, col, k) => {
+        c.fillStyle = col;
+        c.beginPath();
+        list.forEach(s => {
+          const R = s.r * (k ? s.fr : 1) * sc;
+          c.moveTo(X(s.x) + R, Y(s.y));
+          c.arc(X(s.x), Y(s.y), R, 0, 7);
+        });
+        c.fill();
+      };
+      const own = scanners(0);
+      layer('own', c => {
+        discs(c, own, `rgb(${DETECT_RGB.join(',')})`, 0);
+        discs(c, own, `rgb(${IDENTIFY_RGB.join(',')})`, 1);
       });
-      c.fill();
-    };
-    discs(`rgb(${DETECT_RGB.join(',')})`, 0);
-    discs(`rgb(${IDENTIFY_RGB.join(',')})`, 1);
+      // Rival scanners you know of (see knownEnemyScanners), merged in red.
+      layer('rival', c => discs(c, knownEnemyScanners(), mc('--bad'), 0));
+    }
     x.save();
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.globalAlpha = 0.1 + 0.1 * pulse; // never fades below half its peak
-    x.drawImage(COV.cv, 0, 0);
-    x.restore();
-
-    // Rival scanners you know of (see knownEnemyScanners), merged in red.
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, cv.width, cv.height);
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = mc('--bad');
-    c.beginPath();
-    knownEnemyScanners().forEach(s => {
-      const R = s.r * sc;
-      c.moveTo(X(s.x) + R, Y(s.y));
-      c.arc(X(s.x), Y(s.y), R, 0, 7);
-    });
-    c.fill();
-    x.save();
-    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.drawImage(COV.own, 0, 0);
     x.globalAlpha = 0.13 + 0.13 * pulse;
-    x.drawImage(COV.cv, 0, 0);
+    x.drawImage(COV.rival, 0, 0);
     x.restore();
   }
 
@@ -406,7 +407,14 @@ function draw() {
     const frames = scanFrames(share);
     const i = Math.floor(((performance.now() / SCAN_PULSE_MS) % 1) * frames.length); // ripples drift outward
     const R = range * sc;
-    x.drawImage(frames[i], X(gx) - R, Y(gy) - R, R * 2, R * 2);
+    // Only the part of the sprite that's on screen (a zoomed-in range is far bigger than the
+    // window, and scaling all of it every frame is slow in some browsers).
+    const dx = X(gx) - R;
+    const dy = Y(gy) - R;
+    const k = SCAN_SPRITE / (R * 2); // sprite px per screen px
+    const x0 = Math.max(0, dx), y0 = Math.max(0, dy);
+    const x1 = Math.min(r.width, dx + R * 2), y1 = Math.min(r.height, dy + R * 2);
+    if (x1 > x0 && y1 > y0) x.drawImage(frames[i], (x0 - dx) * k, (y0 - dy) * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
   };
   if (L.scan && sp && sp.o == 0 && G.focus != 'fleet' && G.focus != 'none') scanZone(sp.x, sp.y, psr(sp), scanShare(sp));
   if (L.scan && sf && sf.o == 0 && G.focus == 'fleet') scanZone(sf.x, sf.y, fleetScan(sf), detailShare(G.P[0]));
