@@ -992,3 +992,30 @@ kbd {
   margin-left: 1px;
   font-size: 12px;
 }
+/* Rivals: their known worlds as a wrapping row of buttons, and known ship classes. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+.chips button {
+  margin: 0;
+}
+.rclass {
+  padding: 3px 0;
+}
+.rclass + .rclass {
+  border-top: 1px solid var(--ln);
+}
+.rclass > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rclass > div.mu {
+  font-size: 13px;
+}
+.sg + .sg {
+  margin-top: 8px;
+}

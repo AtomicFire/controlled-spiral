@@ -454,12 +454,17 @@ function empRivals() {
       .map(o => {
         const worlds = G.pl.filter(p => p.k && p.k.o == o);
         const tech = Object.entries(G.rt[o]).map(([k, x]) => [FLD[k], `${x.v} <span class=mu>(${dateText(x.t)})</span>`]);
-        const designs = Object.entries(G.rd[o]).map(([n, x]) => [esc(n), `${x.v} <span class=mu>(${dateText(x.t)})</span>`]);
+        // Ship classes: name and date on one line, what's known about it underneath (older saves
+        // may say "hull hull").
+        const designs = Object.entries(G.rd[o]).map(
+          ([n, x]) => `<div class=rclass><div><b>${esc(n)}</b><span class=mu>${dateText(x.t)}</span></div><div class=mu>${x.v.replace('hull hull', 'hull')}</div></div>`
+        );
         return (
           `<h3 style="color:var(${COL[o]})">${NAMEP[o]}</h3>` +
-          `<p>${worlds.length} known worlds${worlds.length ? ': ' + worlds.map(p => `<button data-a=goto data-v=${p.id}>${p.n}</button>`).join('') : ''}. ` +
-          `${G.fl.filter(f => f.o == o && detFleet(f) > 0).length} fleets in view.</p>` +
-          statGrid([['Known tech', tech], ['Known ship classes', designs]]) +
+          `<p>${worlds.length} known world${worlds.length == 1 ? '' : 's'} · ${G.fl.filter(f => f.o == o && detFleet(f) > 0).length} fleets in view</p>` +
+          (worlds.length ? `<div class=chips>${worlds.map(p => `<button data-a=goto data-v=${p.id}>${p.n}</button>`).join('')}</div>` : '') +
+          (tech.length ? statGrid([['Known tech', tech]]) : '') +
+          (designs.length ? `<div class=sg><h4>Known ship classes</h4>${designs.join('')}</div>` : '') +
           (tech.length || designs.length ? '' : '<p class=mu>No intelligence on their tech or ships yet.</p>')
         );
       })

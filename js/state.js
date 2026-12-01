@@ -821,7 +821,7 @@ function gatherIntel(src) {
         const ids = Object.keys(f.sh);
         const d = P.ds[ids[rr(0, ids.length)]];
         const t = ds(P, d);
-        const v = `${HULLS[d.h].n} hull, attack ${Math.round(t.atk)}, armor ${Math.round(t.hp)}, speed ${t.spd}${t.cloak ? ', cloaked' : ''}${t.jm ? ', jammers' : ''}`;
+        const v = `${HULLS[d.h].n.replace(/ hull$/i, '')} hull, attack ${Math.round(t.atk)}, armor ${Math.round(t.hp)}, speed ${t.spd}${t.cloak ? ', cloaked' : ''}${t.jm ? ', jammers' : ''}`;
         G.rd[f.o][d.n] = { v, t: G.turn };
         return `its ${d.n} class: ${v}`;
       },
