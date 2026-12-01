@@ -379,7 +379,7 @@ function draw() {
     discs(`rgb(${IDENTIFY_RGB.join(',')})`, 1);
     x.save();
     x.setTransform(1, 0, 0, 1, 0, 0);
-    x.globalAlpha = 0.05 + 0.15 * pulse;
+    x.globalAlpha = 0.1 + 0.1 * pulse; // never fades below half its peak
     x.drawImage(COV.cv, 0, 0);
     x.restore();
 
@@ -397,7 +397,7 @@ function draw() {
     c.fill();
     x.save();
     x.setTransform(1, 0, 0, 1, 0, 0);
-    x.globalAlpha = 0.06 + 0.2 * pulse;
+    x.globalAlpha = 0.13 + 0.13 * pulse;
     x.drawImage(COV.cv, 0, 0);
     x.restore();
   }
