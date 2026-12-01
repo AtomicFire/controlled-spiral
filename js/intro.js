@@ -386,7 +386,7 @@ function introHelp(back) {
         'Right-click a world with no fleet selected for a quick menu. The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left.</p>' +
         '<p>At the top left, <b>Menu</b> saves and loads games and returns to the main menu, and <b>Report</b> turns red when something needs your attention. ' +
         'Hover over an icon or button to see what it means.</p>' +
-        '<p>Keyboard: <b>Space</b> ends the month, <b>Tab</b> selects your next idle fleet, <b>F</b> centres the map on your selection, ' +
+        '<p>Keyboard: <b>Space</b> ends the month, <b>Tab</b> selects your next idle fleet, <b>Q</b> the next world with an empty production queue, <b>F</b> centres the map on your selection, ' +
         '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>B</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
         '<b>W A S D</b> or the arrow keys pan, <b>+</b> and <b>\u2212</b> zoom, <b>[</b> and <b>]</b> switch the right panel\u2019s tabs, ' +
         '<b>Ctrl+1\u20139</b> gives the selected fleet a number key, and <b>Esc</b> cancels or deselects.</p>'

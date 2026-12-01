@@ -830,6 +830,7 @@ function render() {
 const SHORTCUTS = [
   ['Space', 'End month'],
   ['Tab / Shift+Tab', 'Select your next / previous idle fleet'],
+  ['Q', 'Next world with an empty production queue'],
   ['F', 'Centre the map on your selection'],
   ['P', 'Open the selected world\u2019s production queue'],
   ['R T B E L', 'Open or close Report, Research, Designs, Empire, Log'],
@@ -878,6 +879,18 @@ function updateDesign(P, i, name, h, s) {
     })
   );
   G.pl.filter(p => p.plan && p.plan.guardDesign == i).forEach(p => (p.plan.guardDesign = j));
+}
+
+// Select the next of your worlds with an empty production queue (Q, or the outliner button),
+// open its Production tab and centre the map on it.
+const emptyQueues = () => G.pl.filter(p => p.o == 0 && !p.q.length).sort((a, b) => a.id - b.id);
+function nextEmptyQueue() {
+  const list = emptyQueues();
+  if (!list.length) return;
+  const i = list.findIndex(p => p.id == G.sel && G.focus == 'planet');
+  const p = list[(i + 1) % list.length];
+  Object.assign(G, { sel: p.id, focus: 'planet', drawer: null, cx: p.x, cy: p.y, scrollTop: true });
+  G.ctab.planet = 'prod';
 }
 
 // ---------- Event handling ----------
@@ -1127,7 +1140,8 @@ document.addEventListener('click', e => {
     const d = P.ds[+v];
     G.dr = { h: d.h, s: [...d.s], edit: +v };
     G.sub.design = 'new';
-  } else if (a == 'dnew') {
+  } else if (a == 'nextq') nextEmptyQueue();
+  else if (a == 'dnew') {
     G.dr = { h: 1, s: ['eng', 'beam', 'arm', 'none'] };
     G.sub.design = 'new';
   } else if (a == 'dup' || a == 'dupall') {
@@ -1276,6 +1290,10 @@ addEventListener('keydown', e => {
     e.preventDefault(); // don't also press whichever button has focus
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     return endTurn();
+  }
+  if (k == 'q') {
+    nextEmptyQueue();
+    return render();
   }
   if (k == 'Tab') {
     e.preventDefault();

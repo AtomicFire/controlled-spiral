@@ -1159,3 +1159,11 @@ kbd {
 .fsum {
   padding: 2px 12px 8px;
 }
+.ol-h .ol-nextq {
+  margin: 0;
+  padding: 0 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--bad);
+  border-color: var(--bad);
+}

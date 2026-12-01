@@ -96,7 +96,7 @@ function outliner() {
 
   s +=
     '<div class=ol-lists>' +
-    `<div class=ol-h><span>Worlds</span><span>${own.length}</span></div>${worlds || '<p class=mu>No worlds.</p>'}` +
+    `<div class=ol-h><span>Worlds</span>${emptyQueues().length ? `<button class=ol-nextq data-a=nextq title="Next world with an empty production queue (Q)">${emptyQueues().length} empty \u2192</button>` : `<span>${own.length}</span>`}</div>${worlds || '<p class=mu>No worlds.</p>'}` +
     `<div class=ol-h><span>Fleets</span><span>${G.fl.filter(f => f.o == 0).length}</span></div>${fleets || '<p class=mu>No fleets.</p>'}` +
     '</div>' +
     '<div class=ol-drawers>' +
