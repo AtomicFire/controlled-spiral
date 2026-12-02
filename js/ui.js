@@ -297,8 +297,15 @@ function designRow(d, i, buttons) {
   let s =
     `<div class=drow>${icon(d, 4)}<div class=dmain><div class=dtop>` +
     `<input type=text class=dnm data-i=${i} value="${d.n}" maxlength=16><span class=dbtns>${buttons}</span></div>` +
-    `<div class=dstat><span class=mu>speed ${t.spd}, atk ${R0(t.atk)}, armor ${R0(t.hp)}${t.scan ? ', scan ' + t.scan + ' ly' : ''}` +
-    `${t.cloak ? ', stealth ' + R0(t.cloak * 100) + '%' : ''}</span> ${cf(t.cost)}</div></div></div>`;
+    '<div class="dstat sis mu">' +
+    statIcon('spd', t.spd + ' ly') +
+    statIcon('atk', R0(t.atk)) +
+    statIcon('arm', R0(t.hp)) +
+    (t.scan ? statIcon('fscan', t.scan + ' ly', 'detect range when scanning actively') : '') +
+    (t.cloak ? statIcon('cloak', R0(t.cloak * 100) + '%') : '') +
+    (t.col ? statIcon('pop', t.col + 'k', 'colonists carried') : '') +
+    (shipCP(P, d) ? statIcon('cp', shipCP(P, d), 'used by each ship') : '') +
+    `<span class=si title="Cost (goods / transition / noble / light)">${cf(t.cost)}</span></div></div></div>`;
   if (G.dsel == i) s += statGrid(shipStats(t, P));
   return s;
 }
@@ -504,6 +511,7 @@ const STAT_ICONS = {
   arm: '<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/>',
 };
 STAT_ICONS.fscan = STAT_ICONS.scan;
+STAT_ICONS.cloak = '<path d="M2 8c2-3 4-4.5 6-4.5S12 5 14 8c-2 3-4 4.5-6 4.5S4 11 2 8z"/><path d="M3 13 13 3"/>';
 // What each icon is, and a line explaining it (both shown in its tooltip).
 const STAT_TIPS = {
   pop: ['Population', 'People on the world; they work factories and mines and grow over time'],
@@ -521,6 +529,7 @@ const STAT_TIPS = {
   spd: ['Speed', 'Light years per month; a fleet moves at its slowest ship\u2019s speed'],
   atk: ['Attack', 'Total weapon damage per round of combat'],
   arm: ['Armor', 'Total damage the fleet can take'],
+  cloak: ['Stealth', 'How much closer enemies must be to spot it'],
   fscan: ['Scanner range', 'Detect / identify distance in ly; passive scanning sees less far but is harder to spot'],
 };
 const statTip = (k, detail) => `${STAT_TIPS[k][0]}${detail ? ': ' + detail : ''}\n${STAT_TIPS[k][1]}`;
@@ -536,7 +545,7 @@ function empWorlds() {
   return (
     // Empire totals as icon figures (tooltips say what each is).
     '<div class="sis esum">' +
-    statIcon('worlds', `${own.length}<span class=mu>/${WIN}</span>`, `${own.length} held; ${WIN} wins the game`) +
+    statIcon('worlds', isFinite(WIN) ? `${own.length}<span class=mu>/${WIN}</span>` : own.length, isFinite(WIN) ? `${own.length} held; ${WIN} wins the game` : `${own.length} held`) +
     statIcon('pop', R0(sum(p => p.pop)) + 'k', 'all worlds') +
     statIcon('goods', `<span class=r0>${sum(res)}</span>`, 'all worlds') +
     statIcon('min', cf([0, 1, 2].map(k => sum(p => p.s[k])), 1, Math.floor)) +
@@ -567,17 +576,17 @@ function empWorlds() {
 
 // What you know about each rival you've met, including intelligence gathered by your scanners.
 function empRivals() {
-  const met = [1, 2].filter(o => G.met[o]);
+  const met = G.P.map((P, o) => o).filter(o => o > 0 && G.met[o]);
   if (!met.length) return '<p class=mu>No contact with any rival yet.</p>';
   return (
     '<p class=mu>Scanners pick up intelligence on enemy worlds and fleets they can see: active fleet scanners most often, planetary scanners least, and less often at long range.</p>' +
     met
       .map(o => {
         const worlds = G.pl.filter(p => p.k && p.k.o == o);
-        const tech = Object.entries(G.rt[o]).map(([k, x]) => [FLD[k], `${x.v} <span class=mu>(${dateText(x.t)})</span>`]);
+        const tech = Object.entries(G.rt[o] || {}).map(([k, x]) => [FLD[k], `${x.v} <span class=mu>(${dateText(x.t)})</span>`]);
         // Ship classes: name and date on one line, what's known about it underneath (older saves
         // may say "hull hull").
-        const designs = Object.entries(G.rd[o]).map(
+        const designs = Object.entries(G.rd[o] || {}).map(
           ([n, x]) => `<div class=rclass><div><b>${esc(n)}</b><span class=mu>${dateText(x.t)}</span></div><div class=mu>${x.v.replace('hull hull', 'hull')}</div></div>`
         );
         return (
@@ -785,6 +794,9 @@ function flashFeedback() {
 // panels.js), the map, and any overlay. Scroll positions are kept while you stay on the same
 // view, and reset when it changes.
 function render() {
+  withScanners(renderNow); // nothing moves while drawing, so scanner lists are reused
+}
+function renderNow() {
   const keep = id => ($(id) ? $(id).scrollTop : 0);
   const rScroll = keep('#rbody');
   const lScroll = keep('.ol-lists');
@@ -820,6 +832,9 @@ function render() {
     $('#ov').style.display = 'block';
     $('#ov').innerHTML =
       `<div><h1>${G.log[0].slice(G.log[0].indexOf(': ') + 2)}</h1>` +
+      (G.finalScores
+        ? '<div class=keys>' + G.finalScores.map(x => `<kbd style="color:var(${COL[x.o]})">${x.o ? NAMEP[x.o] : esc(G.empire)}</kbd><span>${x.s}</span>`).join('') + '</div>'
+        : '') +
       `<button class=on onclick="intro('title')">Main menu</button></div>`;
   }
 }
@@ -850,6 +865,9 @@ function gameMenu() {
   return (
     '<div><h1>Game menu</h1>' +
     `<p class=mu>${dateText(G.turn)} · pace: ships x${sp.ship}, growth x${sp.growth}, research x${sp.research}. The latest month is always kept as "${AUTOSAVE}".</p>` +
+    `<p class=mu>Galaxy: ${NPL} stars, ${(GALAXY_SHAPES.find(s => s[0] == GAL.shape) || GALAXY_SHAPES[0])[1].toLowerCase()}, ${G.P.length - 1} rival${G.P.length > 2 ? 's' : ''}. Goal: ${goalText()}.` +
+    (G.cfg.seed ? ` Seed: <b class=seed>${G.cfg.seed}</b> (the same seed and settings make the same galaxy).` : '') +
+    (G.cfg.endTurn ? ` Your score now: <b>${score(0)}</b>.` : '') + '</p>' +
     `<p><input type=text id=svn placeholder="Save name" maxlength=40 value="${esc(G.saveName || '')}"><button data-a=dosave class=on>Save</button>` +
     `${G.saveMsg ? ` <span class=mu>${G.saveMsg}</span>` : ''}</p>` +
     '<h3>Saved games</h3>' + saveList() +
@@ -1188,6 +1206,14 @@ document.addEventListener('input', e => {
   } else if (t.id == 'ns') {
     setGalaxySize(+t.value);
     $('#nsv').innerHTML = galaxySizeText();
+  } else if (['gshape', 'nriv', 'gwin', 'gseed'].includes(t.id)) {
+    // Setup screen galaxy options.
+    if (t.id == 'gshape') INTRO.shape = t.value;
+    if (t.id == 'nriv') INTRO.rivals = +t.value;
+    if (t.id == 'gwin') INTRO.win = t.value;
+    if (t.id == 'gseed') INTRO.seed = t.value.trim().toUpperCase();
+    $('#nsv').innerHTML = galaxySizeText();
+    $('#gshapev').textContent = GALAXY_SHAPES.find(s => s[0] == INTRO.shape)[2] + '. Eliminating every rival always wins too.';
   }
 });
 
@@ -1376,40 +1402,4 @@ addEventListener('keydown', e => {
     cur = null;
     box().style.display = 'none';
   };
-  const show = (text, x, y, el) => {
-    const lines = text.split('\n').map(esc);
-    const t = box();
-    // Things shown with an icon repeat it in the tooltip.
-    const ic = el.querySelector && el.querySelector(':scope > svg.sicon');
-    const head = (ic ? ic.outerHTML + ' ' : '') + lines[0];
-    t.innerHTML = lines.length > 1 ? `<b>${head}</b><br>${lines.slice(1).join('<br>')}` : head;
-    t.style.display = 'block';
-    t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 12)) + 'px';
-    t.style.top = (y + 18 + t.offsetHeight > innerHeight - 8 ? y - t.offsetHeight - 10 : y + 18) + 'px';
-  };
-  document.addEventListener('mouseover', e => {
-    if (!e.target.closest) return;
-    // The nearest element with a title, unless an icon with its own SVG <title> is nearer.
-    let el = e.target.closest('[title], [data-tt]');
-    const svg = e.target.closest('svg');
-    const st = svg && svg.querySelector(':scope > title');
-    if (st && (!el || el.contains(svg))) el = svg;
-    if (el == cur) return;
-    hide();
-    if (!el) return;
-    const text = el == svg ? st.textContent : el.getAttribute('title') || el.dataset.tt;
-    if (!text) return;
-    cur = el;
-    if (el.hasAttribute('title')) {
-      el.dataset.tt = el.getAttribute('title');
-      el.removeAttribute('title');
-    }
-    timer = setTimeout(() => cur == el && el.isConnected && show(text, pos[0], pos[1], el), TT_DELAY);
-  });
-  document.addEventListener('mousemove', e => (pos = [e.clientX, e.clientY]), { passive: true });
-  document.addEventListener('mousedown', hide, true);
-  document.addEventListener('wheel', hide, { passive: true });
-  document.addEventListener('keydown', hide, true);
-  // Re-rendering replaces the hovered element, so check it's still there.
-  setInterval(() => cur && !cur.isConnected && hide(), 300);
-}
+  const show = (

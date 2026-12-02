@@ -1,13 +1,16 @@
 // Start screens: the title (with a slowly turning galaxy), game setup, saved games and
 // instructions. They're shown in the #ov overlay; INTRO.screen says which one.
 
-const INTRO = { screen: 'title', race: 0, name: '' };
+const INTRO = { screen: 'title', race: 0, name: '', rivals: DEFAULT_RIVALS, shape: 'spiral', win: 'half', seed: '' };
 
 // Pace multipliers picked on the setup screen (kept between games).
 const PACE_PICK = { ...SPEED_DEFAULT };
 
 // e.g. "72 stars, 1600 x 1060 ly. Hold 36 to win."
-const galaxySizeText = () => `<b>${NPL} stars</b>, ${GW} x ${GH} ly. Hold ${WIN} to win.`;
+const galaxySizeText = () => {
+  setVictory(INTRO.win);
+  return `<b>${NPL} stars</b>, ${GW} x ${GH} ly.${isFinite(WIN) ? ` Hold ${WIN} to win.` : ''}`;
+};
 
 // Show a start screen ('title', 'setup', 'saves' or 'help'); with no argument, the current one.
 function intro(screen) {
@@ -28,7 +31,9 @@ function introAction(a, v) {
   else if (a == 'pickrace') {
     INTRO.race = +v;
     intro();
-  } else if (a == 'startgame') newGame(INTRO.race, PACE_PICK, INTRO.name.trim());
+  } else if (a == 'startgame') {
+    newGame(INTRO.race, PACE_PICK, INTRO.name.trim(), { rivals: INTRO.rivals, shape: INTRO.shape, win: INTRO.win, seed: INTRO.seed });
+  }
   else if (a == 'continue') {
     const latest = saveIndex()[0];
     if (latest) loadGame(latest.name);
@@ -229,6 +234,8 @@ function startPreview() {
 // ---------- Setup game ----------
 
 function introSetup(back) {
+  const opt = (id, opts, val) =>
+    `<select id=${id}>` + opts.map(([v, l]) => `<option value=${v} ${v == val ? 'selected' : ''}>${l}</option>`).join('') + '</select>';
   const slider = (k, label) =>
     `<p class=mu>${label}: <b id=sp-${k}v>x${PACE_PICK[k]}</b></p>` +
     `<input type=range id=sp-${k} min=0.5 max=8 step=0.5 value=${PACE_PICK[k]} style="width:100%" aria-label="${label}">`;
@@ -238,6 +245,13 @@ function introSetup(back) {
     '<h3>Galaxy</h3>' +
     `<p class=mu>Size: <span id=nsv>${galaxySizeText()}</span></p>` +
     `<input type=range id=ns min=${MIN_STARS} max=${MAX_STARS} value=${NPL} style="width:100%" aria-label="Number of stars">` +
+    '<div class=setup-opts>' +
+    `<label>Shape ${opt('gshape', GALAXY_SHAPES.map(([k, n]) => [k, n]), INTRO.shape)}</label>` +
+    `<label>Rivals ${opt('nriv', [...Array(MAX_RIVALS)].map((_, i) => [i + 1, i + 1]), INTRO.rivals)}</label>` +
+    `<label>Victory ${opt('gwin', VICTORY.map(v => [v.k, v.n]), INTRO.win)}</label>` +
+    `<label title="The same seed and settings make the same galaxy; leave blank for a random one">Seed <input type=text id=gseed maxlength=12 placeholder="random" value="${esc(INTRO.seed)}" style="width:7.5em;text-transform:uppercase"></label>` +
+    '</div>' +
+    `<p class=mu id=gshapev>${GALAXY_SHAPES.find(s => s[0] == INTRO.shape)[2]}. Eliminating every rival always wins too.</p>` +
     '<details><summary class=mu>Game pace (x1 is the normal, slow pace; raise these to test quickly)</summary>' +
     slider('ship', 'Ship speed') + slider('growth', 'Population growth') + slider('research', 'Research') +
     '</details>' +
@@ -326,9 +340,16 @@ function introHelp(back) {
   return (
     back +
     '<h1>How to play</h1>' +
-    '<p>You lead one of three empires competing for a spiral galaxy. Each turn is a month: give your orders, then press <b>End month</b>. ' +
+    '<p>You lead an empire competing with computer rivals for a galaxy. Each turn is a month: give your orders, then press <b>End month</b>. ' +
     'Every empire’s orders are carried out at the same time, and you receive a report on what happened.</p>' +
-    sec('Winning', '<p>Control half the worlds in the galaxy, or be the last empire left with worlds or colony ships.</p>') +
+    sec(
+      'Winning',
+      '<p>By default, control half the worlds in the galaxy, or be the last empire left with worlds or colony ships.</p>' +
+        '<p>The setup screen sets the galaxy\u2019s size, shape (spiral, ring, clusters or elliptical) and number of rivals (one to four), ' +
+        'and other ways to win: a different share of the worlds, last empire standing, or the highest score at a set date ' +
+        '(score counts worlds, people, tech levels and warships). A <b>seed</b> makes the same galaxy every time with the same settings, ' +
+        'so you can replay one or share it; the game menu shows each game\u2019s seed.</p>'
+    ) +
     sec(
       'Worlds',
       '<p>Each world suits your race to a different degree: its <b>habitability</b>, which limits how many people can live there. ' +

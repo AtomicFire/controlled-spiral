@@ -2,8 +2,29 @@
 // Costs are always [goods, transition metals, noble metals, light elements].
 
 const $ = s => document.querySelector(s);
-const R = Math.random;
+// Random numbers. Normally Math.random; while a new game builds its galaxy, a generator seeded
+// from the game's seed instead (see newGame), so the same seed always makes the same galaxy.
+let RNG = Math.random;
+const R = () => RNG();
 const rr = (a, b) => a + Math.floor(R() * (b - a)); // random integer in [a, b)
+// A seeded generator (mulberry32) from a seed string.
+function seededRNG(seed) {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i++) {
+    h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// A short random seed for a new game, e.g. "K7Q2MX" (no easily confused letters).
+const SEED_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newSeed = () => [...Array(6)].map(() => SEED_CHARS[Math.floor(Math.random() * SEED_CHARS.length)]).join('');
 
 // Resources. Goods are made each turn by population and factories (and factories refine surplus
 // minerals into more goods); the three minerals are mined into each world's stockpile.
@@ -264,31 +285,8 @@ const MIN_POP_LEFT = 20;
 const SAME_PLACE = 15;
 
 // Player names and colours (player 0 is you), and research field names.
-const NAMEP = ['You', 'Crimson League', 'Amber Pact'];
-// The year the game starts in; each turn is a month (see dateText in state.js).
-// Build number shown on the title screen: the number of commits in the published version.
-// Raise it with each release.
-const BUILD = 78;
-const START_YEAR = 2500;
-// Your empire's name if you don't choose one on the setup screen.
-const DEFAULT_EMPIRE = 'Terran Accord';
-const COL = ['--p0', '--p1', '--p2'];
-const FLD = { w: 'Weapons', p: 'Propulsion', a: 'Armor', e: 'Economy', s: 'Scanners', c: 'Electronic warfare', l: 'Logistics' };
-
-// Star counts the player can choose from on the start screen. Raise MAX_STARS freely:
-// the galaxy grows to fit, and star names are generated (see names.js).
-const MIN_STARS = 24;
-const MAX_STARS = 100;
-const DEFAULT_STARS = 72;
-
-// Per-game galaxy settings, set by setGalaxySize: number of stars, map size in ly (scaled
-// so star density stays the same whatever the count), and worlds needed to win (half).
-let NPL, GW, GH, WIN;
-function setGalaxySize(n) {
-  const k = Math.sqrt(n / 72); // 72 stars = 1600 x 1060 ly
-  NPL = n;
-  GW = Math.round(1600 * k);
-  GH = Math.round(1060 * k);
-  WIN = Math.ceil(n / 2);
-}
-setGalaxySize(DEFAULT_STARS);
+const NAMEP = ['You', 'Crimson League', 'Amber Pact', 'Violet Concord', 'Verdant Host'];
+const MAX_RIVALS = 4; // computer rivals a game can have (NAMEP and COL have one entry each)
+const DEFAULT_RIVALS = 2;
+// Galaxy shapes for the setup screen (see galaxyPoint in state.js).
+const GAL

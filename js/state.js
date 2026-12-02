@@ -17,6 +17,26 @@ const reqt = r =>
     .join(', ');
 
 // Turns are months: turn 1 is January of START_YEAR. e.g. dateText(14) = "Feb 2501".
+// The game's goal as text, e.g. "hold 75 of 150 worlds, or eliminate every rival".
+function goalText() {
+  const v = VICTORY.find(x => x.k == (G.cfg && G.cfg.win)) || VICTORY[0];
+  const all = G.P.length > 2 ? 'every rival' : 'your rival';
+  if (v.share) return `hold ${WIN} of ${NPL} worlds, or eliminate ${all}`;
+  if (v.year) return `have the highest score in January ${v.year}, or eliminate ${all}`;
+  return `eliminate ${all}`;
+}
+
+// A player's score (for the score victory): 10 per world, 1 per 10k people, 5 per tech level,
+// and 1 per 5 attack of its warships.
+function score(o) {
+  const P = G.P[o];
+  const worlds = G.pl.filter(p => p.o == o);
+  const pop = worlds.reduce((a, p) => a + p.pop, 0);
+  const tech = Object.values(P.t).reduce((a, v) => a + v, 0);
+  const atk = G.fl.filter(f => f.o == o).reduce((a, f) => a + fs(f).atk, 0);
+  return Math.round(worlds.length * 10 + pop / 10 + tech * 5 + atk / 5);
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateText = t => MONTHS[(t - 1) % 12] + ' ' + (START_YEAR + Math.floor((t - 1) / 12));
 
@@ -114,7 +134,19 @@ const defStr = P => {
 // ---------- Ships and fleets ----------
 
 // Stats of design d for player P. Parts are summed from their stats in PARTS.
+// Ship stats are needed hundreds of thousands of times a month (every detection check sums a
+// fleet's ships), so each design's stats are cached, and worked out again only when the design,
+// its owner's tech or race, or the game pace changes. The cached object is shared: don't change it.
+const DS_CACHE = new WeakMap();
 function ds(P, d) {
+  const key = d.h + ':' + d.s.join(',') + ':' + [P.t.w, P.t.p, P.t.a, P.t.c, P.t.s].join('-') + ':' + P.r.n + ':' + pace('ship');
+  const c = DS_CACHE.get(d);
+  if (c && c.key == key) return c.v;
+  const v = designStats(P, d);
+  DS_CACHE.set(d, { key, v });
+  return v;
+}
+function designStats(P, d) {
   const H = HULLS[d.h];
   const sum = k => d.s.reduce((a, x) => a + ((PARTS[x] || {})[k] || 0), 0);
   const cost = [...H.c];
@@ -402,9 +434,51 @@ function unlocksAt(k, lv) {
 
 // ---------- New game ----------
 
-// Galaxy shape, rolled once per game in newGame: number of arms (2 reads best),
-// how far they wind, and a random rotation so each game's galaxy faces a different way.
-let GAL = { arms: 2, turns: 1.1, rot: 0 };
+// Galaxy shape, rolled once per game in newGame: the shape (see GALAXY_SHAPES), and for a
+// spiral its number of arms (2 reads best) and how far they wind; cluster centres for
+// clusters; and a random rotation so each game's galaxy faces a different way.
+let GAL = { shape: 'spiral', arms: 2, turns: 1.1, rot: 0 };
+
+// A random point in the galaxy, by its shape. All shapes are viewed at the same slight tilt.
+function galaxyPoint() {
+  const rMax = GW / 2 - 40;
+  const tilt = (GH / 2 - 30) / rMax;
+  const noise = () => R() + R() + R() - 1.5;
+  const clamp = (v, max) => Math.max(20, Math.min(max - 20, Math.round(v)));
+  const at = (r, a) => [clamp(GW / 2 + r * Math.cos(a), GW), clamp(GH / 2 + r * Math.sin(a) * tilt, GH)];
+  if (GAL.shape == 'ring') {
+    // A broad ring from about half to the full radius, plus a few stars in the middle.
+    if (R() < 0.06) return at(rMax * 0.18 * Math.sqrt(R()), R() * 2 * Math.PI);
+    return at(rMax * (0.72 + noise() * 0.13), R() * 2 * Math.PI);
+  }
+  if (GAL.shape == 'clusters') {
+    // Round clumps around the cluster centres, a few stars scattered between them.
+    if (R() < 0.08) return at(rMax * Math.sqrt(R()), R() * 2 * Math.PI);
+    const c = GAL.clusters[rr(0, GAL.clusters.length)];
+    const r = c.r * Math.sqrt(R());
+    const a = R() * 2 * Math.PI;
+    return [clamp(c.x + r * Math.cos(a), GW), clamp(c.y + r * Math.sin(a) * tilt, GH)];
+  }
+  if (GAL.shape == 'elliptical') {
+    // Densest in the middle, thinning out toward the edge.
+    return at(rMax * Math.min(1, Math.abs(noise()) / 1.3), R() * 2 * Math.PI);
+  }
+  return spiralPoint();
+}
+
+// Cluster centres for a clusters galaxy: 4 to 7 clumps spread around the map.
+function makeClusters() {
+  const rMax = GW / 2 - 40;
+  const tilt = (GH / 2 - 30) / rMax;
+  const n = 4 + rr(0, 4);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 2 * Math.PI + GAL.rot + (R() - 0.5) * 0.6;
+    const d = i == 0 && n > 5 ? 0 : rMax * (0.45 + R() * 0.35);
+    out.push({ x: GW / 2 + d * Math.cos(a), y: GH / 2 + d * Math.sin(a) * tilt, r: rMax * (0.2 + R() * 0.08) });
+  }
+  return out;
+}
 
 // A random point in a spiral galaxy centred on the map, viewed at a slight tilt (squashed
 // vertically). About 1 in 6 stars go in the central bulge; the rest go along the arms,
@@ -435,8 +509,21 @@ function className(P) {
 }
 
 // Start a new game as race ri. speed = pace multipliers {ship, growth, research} (see SLOW);
-// name = your empire's name.
-function newGame(ri, speed, name) {
+// name = your empire's name; opts = {rivals, shape, win, seed} from the setup screen.
+// Everything that builds the galaxy (the rivals' races, stars, worlds and homeworlds) uses
+// random numbers from the seed, so the same seed and settings make the same galaxy.
+function newGame(ri, speed, name, opts = {}) {
+  const cfg = {
+    n: NPL,
+    rivals: Math.max(1, Math.min(MAX_RIVALS, opts.rivals || DEFAULT_RIVALS)),
+    shape: opts.shape || 'spiral',
+    win: opts.win || 'half',
+    seed: (opts.seed || '').trim().toUpperCase() || newSeed(),
+  };
+  setVictory(cfg.win);
+  const v = VICTORY.find(x => x.k == cfg.win);
+  if (v && v.year) cfg.endTurn = (v.year - START_YEAR) * 12 + 1;
+  RNG = seededRNG(cfg.seed + '|' + cfg.n + '|' + cfg.rivals + '|' + cfg.shape);
   const mk = (r, ai) => ({
     r: RACES[r],
     ai,
@@ -461,7 +548,7 @@ function newGame(ri, speed, name) {
     turn: 1,
     speed: { ...SPEED_DEFAULT, ...(speed || {}) }, // game pace multipliers
     empire: esc(name || DEFAULT_EMPIRE), // your empire's name
-    cfg: { n: NPL }, // galaxy size
+    cfg, // galaxy size, rivals, shape, victory rule, seed
     pl: [], // planets
     fl: [], // fleets
     log: [],
@@ -482,8 +569,8 @@ function newGame(ri, speed, name) {
     bview: null, // id of the battle whose summary is open
     pi: {}, // intelligence on enemy worlds, by planet id: {fact: {v, t}}
     fi: {}, // intelligence on enemy fleets, by fleet id: {fact: {v, t}}
-    rt: { 1: {}, 2: {} }, // rivals' tech levels you've learned: {field: {v, t}}
-    rd: { 1: {}, 2: {} }, // rivals' ship designs you've learned: {name: {v, t}}
+    rt: {}, // rivals' tech levels you've learned, by rival: {field: {v, t}}
+    rd: {}, // rivals' ship designs you've learned, by rival: {name: {v, t}}
     sub: {}, // selected sub-tab of each tab
     repShow: { automove: false }, // report filters (kinds not listed are shown)
     rp: false,
@@ -494,10 +581,15 @@ function newGame(ri, speed, name) {
     nid: 1, // next fleet id
     over: false,
     dr: { h: 1, s: ['eng', 'beam', 'arm', 'none'] }, // design in progress
-    P: [mk(ri, 0), mk(rr(0, RACES.length), 1), mk(rr(0, RACES.length), 1)],
+    P: [mk(ri, 0), ...[...Array(cfg.rivals)].map(() => mk(rr(0, RACES.length), 1))],
   };
+  for (let o = 1; o <= cfg.rivals; o++) {
+    G.rt[o] = {};
+    G.rd[o] = {};
+  }
 
-  GAL = { arms: 2, turns: 0.6 + R() * 0.25, rot: R() * 2 * Math.PI };
+  GAL = { shape: cfg.shape, arms: 2, turns: 0.6 + R() * 0.25, rot: R() * 2 * Math.PI };
+  if (cfg.shape == 'clusters') GAL.clusters = makeClusters();
 
   // Races that start with better tech get it in their starting designs: the best engine,
   // weapon, armor and scanner they can build replace the basic ones, and scouts fill their
@@ -523,13 +615,13 @@ function newGame(ri, speed, name) {
     });
   });
 
-  // Place NPL stars in a spiral galaxy, keeping them a minimum distance apart.
+  // Place NPL stars in the galaxy's shape, keeping them a minimum distance apart.
   // If placement gets stuck, the minimum distance is relaxed a little.
   let minGap = 42;
   let tries = 0;
   const names = makeStarNames(NPL);
   while (G.pl.length < NPL) {
-    const [x, y] = spiralPoint();
+    const [x, y] = galaxyPoint();
     if (++tries > 4000) {
       minGap *= 0.9;
       tries = 0;
@@ -560,11 +652,15 @@ function newGame(ri, speed, name) {
   // Homeworlds: yours on a random outer star (not in the crowded core), then each next one as
   // far as possible from the others. Each starts with a scout fleet and colony ship fleets.
   // A race with homeHab < 100 starts on a world that suits it only that well.
-  const outer = G.pl.filter(p => Math.hypot((p.x - GW / 2) / GW, (p.y - GH / 2) / GH) > 0.3);
+  // "Outer" by rank, so it works for any shape: worlds 40-85% of the way out from the centre
+  // (not in the crowded middle, nor alone at the very edge).
+  const byDist = G.pl.slice().sort((a, b) => Math.hypot((a.x - GW / 2) / GW, (a.y - GH / 2) / GH) - Math.hypot((b.x - GW / 2) / GW, (b.y - GH / 2) / GH));
+  const outer = byDist.slice(Math.floor(byDist.length * 0.4), Math.ceil(byDist.length * 0.85));
   const hs = [outer[rr(0, outer.length)]];
-  for (let i = 1; i < 3; i++) {
+  const pool = byDist.slice(Math.floor(byDist.length * 0.2), Math.ceil(byDist.length * 0.9)); // not the outermost stars
+  for (let i = 1; i < G.P.length; i++) {
     hs.push(
-      G.pl.reduce((b, p) =>
+      pool.reduce((b, p) =>
         Math.min(...hs.map(h => dist(h, p))) > Math.min(...hs.map(h => dist(h, b))) ? p : b
       )
     );
@@ -589,10 +685,10 @@ function newGame(ri, speed, name) {
     }
   });
 
-  log(`Goal: hold ${WIN} of ${NPL} worlds, or eliminate both rivals.`);
+  RNG = Math.random; // the galaxy is built; play itself isn't seeded
+  log(`Goal: ${goalText()}.`);
   scan();
-  aiScan(1);
-  aiScan(2);
+  G.P.forEach((P, o) => P.ai && aiScan(o));
   G.ev = [];
   $('#ov').style.display = 'none';
   render();
@@ -605,7 +701,24 @@ function newGame(ri, speed, name) {
 
 // Every scanner player o has: position, range r, full-detail share fr, intel chance per turn,
 // and who/how it is (for "spotted by" text).
+// While nothing moves (the AI deciding, the screen being drawn), each player's scanner list can be
+// built once and reused: withScanners(fn) turns that on for the length of fn. Outside it the list
+// is built afresh every time, since fleets move, fight and change during the month.
+let SCANNERS_CACHE = null;
+function withScanners(fn) {
+  if (SCANNERS_CACHE) return fn(); // already inside one
+  SCANNERS_CACHE = {};
+  try {
+    return fn();
+  } finally {
+    SCANNERS_CACHE = null;
+  }
+}
 function scanners(o) {
+  if (SCANNERS_CACHE) return SCANNERS_CACHE[o] || (SCANNERS_CACHE[o] = buildScanners(o));
+  return buildScanners(o);
+}
+function buildScanners(o) {
   const out = [];
   G.pl.forEach(p => {
     if (p.o == o) out.push({ x: p.x, y: p.y, r: psr(p), fr: scanShare(p), intel: INTEL_PLANET, who: p.n, how: SCN[p.sc || 1].n + ' planetary scanner' });
@@ -1007,139 +1120,4 @@ function invadeOdds(f) {
     const fc = groundForecast(col, k.pop, p.def || 0);
     verdict = fc.win
       ? `<b style="color:var(--ok)">likely to win in about ${turnsText(fc.turns)}</b>`
-      : `<span class=bd>likely to lose</span> (bombard the population first, or bring more colony ships)`;
-  }
-  return `Invasion: your ${Math.round(col)}k troops against ${est} defenders, fighting over several months: ${verdict}.`;
-}
-
-// A world whose population has been wiped out is abandoned: everything on it is lost.
-function abandonIfEmpty(p) {
-  if (p.o < 0 || p.pop >= 1) return;
-  const o = p.o;
-  if (o == 0 || det(p.x, p.y)) evt(o == 0 ? 'alert' : 'combat', `${p.n} ${o == 0 ? '(yours)' : '(' + NAMEP[o] + ')'} has lost its entire population and is now abandoned.`, p.id);
-  setOwner(p, -1, { pop: 0, fac: 0, mn: 0, def: 0 });
-}
-
-// ---------- Fleet descriptions ----------
-
-// Your currently selected fleet (or undefined).
-const fl = () => G.fl.find(f => f.id == G.fsel && f.o == 0);
-
-const where = f => {
-  const here = f.at != null ? 'At ' + G.pl[f.at].n : 'In deep space near ' + nearestPlanet(f).n;
-  if (f.o || !moving(f)) return here;
-  return (f.at != null ? here + ', bound for ' : 'En route to ') + targetName(f);
-};
-
-// e.g. "2x Scout, 1x Frigate"
-const desc = f =>
-  Object.entries(f.sh)
-    .filter(e => e[1] > 0)
-    .map(([d, n]) => n + 'x ' + G.P[f.o].ds[d].n)
-    .join(', ');
-
-// ---------- Colony production plans ----------
-
-// Each of your worlds can have a plan that keeps its production queue topped up automatically.
-// New colonies get defaultPlan(); edit it on the Planet tab.
-//   on: plan active
-//   mf: keep building mines and factories, in equal numbers (a mine first), up to what the population can run
-//   scan: keep upgrading to the best planetary scanner your tech allows
-//   guards: number of armed ships to keep stationed at the world, of design guardDesign
-//   defs: number of defenses to build
-const defaultPlan = () => ({ on: true, mf: true, scan: true, guards: 2, guardDesign: 2, defs: 2 });
-
-// The best planetary scanner level player P's tech allows.
-const bestScanner = P => SCN.reduce((b, S, l) => (l > 1 && ok(P, { s: S.req }) ? l : b), 1);
-
-// Queue the plan's next items at world p, keeping at most 2 items queued (manual items count).
-// Order: the first few mines/factories, then the scanner, defenses, guards, then more mines/factories.
-function applyPlan(p) {
-  const pl = p.plan;
-  if (!pl || !pl.on || p.o != 0) return;
-  const P = G.P[0];
-  const queued = t => p.q.filter(i => i.t == t).length;
-  const room = slots(p);
-  const nextMF = () => {
-    if (!pl.mf) return null;
-    const f = p.fac + queued('fac');
-    const m = p.mn + queued('mine');
-    if (f >= room && m >= room) return null;
-    return (m <= f && m < room) || f >= room ? 'mine' : 'fac';
-  };
-  const guardDesign = P.ds[pl.guardDesign] && !P.ds[pl.guardDesign].arch ? pl.guardDesign : 2;
-  const guardsHere = G.fl
-    .filter(f => f.o == 0 && f.at == p.id && !moving(f))
-    .reduce((a, f) => a + Object.entries(f.sh).filter(([d]) => ds(P, P.ds[d]).atk > 0).reduce((b, e) => b + e[1], 0), 0);
-  const guardsQueued = () => p.q.filter(i => i.t == 'ship' && ds(P, P.ds[i.d]).atk > 0).length;
-
-  let tries = 0;
-  while (p.q.length < 2 && tries++ < 5) {
-    const early = p.fac + p.mn + queued('fac') + queued('mine') < 4;
-    const mf = nextMF();
-    const wantScan = pl.scan && bestScanner(P) > (p.sc || 1) && !queued('scan');
-    const defs = p.def + queued('def');
-    const wantDef = defs < (pl.defs == -1 ? Infinity : pl.defs || 0) && defs < defCap(p); // -1: fill every slot
-    const wantGuard = guardsHere + guardsQueued() < pl.guards;
-    if (mf && early) q(p, mf);
-    else if (wantScan) q(p, 'scan', bestScanner(P));
-    else if (wantDef) q(p, 'def');
-    else if (wantGuard) q(p, 'ship', guardDesign);
-    else if (mf) q(p, mf);
-    else break;
-  }
-}
-
-// Would world p's plan queue anything once its current queue has finished? Checked on a copy
-// that counts queued items as built.
-function planWants(p) {
-  if (!p.plan || !p.plan.on) return false;
-  const n = t => p.q.filter(i => i.t == t).length;
-  const scanQ = p.q.filter(i => i.t == 'scan').map(i => i.lv);
-  const copy = { ...p, q: [], fac: p.fac + n('fac'), mn: p.mn + n('mine'), def: (p.def || 0) + n('def'), sc: Math.max(p.sc || 1, ...scanQ) };
-  applyPlan(copy);
-  return copy.q.length > 0;
-}
-
-// ---------- Production forecast ----------
-
-// Simulate planet p's queue for up to 80 turns. For each item returns
-// t = turn it completes (null if never), lim = turns spent waiting on each resource,
-// and pop = true if it's a colony ship the world lacks the colonists for right now.
-function qsim(p) {
-  const P = G.P[p.o];
-  const a = res(p) * (1 - P.pct / 100);
-  const s = [...p.s];
-  const gain = mined(p);
-  const take = refine(p).take;
-  const rem = p.q.map(it => [...it.rem]);
-  const out = p.q.map(it => ({
-    t: null,
-    lim: [0, 0, 0, 0],
-    pop: it.t == 'ship' && p.pop - ds(P, P.ds[it.d]).col < MIN_POP_LEFT && ds(P, P.ds[it.d]).col > 0,
-  }));
-  let i0 = 0;
-
-  for (let t = 1; t <= 80 && i0 < rem.length; t++) {
-    for (let k = 0; k < 3; k++) s[k] = Math.max(0, s[k] + gain[k] - take[k]);
-    let av = a + (t == 1 ? p.credit || 0 : 0);
-    while (i0 < rem.length) {
-      const r = rem[i0];
-      let done = true;
-      for (let k = 0; k < 4; k++) {
-        const pay = Math.min(r[k], k ? s[k - 1] : av);
-        r[k] -= pay;
-        if (k) s[k - 1] -= pay;
-        else av -= pay;
-        if (r[k] > 1e-9) {
-          done = false;
-          out[i0].lim[k]++;
-        }
-      }
-      if (!done) break;
-      out[i0].t = t;
-      i0++;
-    }
-  }
-  return out;
-}
+      : `<span c

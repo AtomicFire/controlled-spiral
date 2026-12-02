@@ -42,6 +42,8 @@ function loadGame(name) {
   setGalaxySize(data.n);
   GAL = data.GAL;
   G = data.G;
+  G.cfg = { rivals: G.P.length - 1, shape: 'spiral', win: 'half', ...G.cfg }; // older saves
+  setVictory(G.cfg.win);
   // Races are shared data: point each player back at the current definition of its race.
   G.P.forEach(P => {
     P.r = RACES.find(r => r.n == P.r.n) || P.r;
@@ -79,9 +81,4 @@ function saveList() {
           : `<button data-a=load data-v="${n}">Load</button><button data-a=delsave data-v="${n}">Delete</button>`;
         return (
           `<div class=row><span><b>${n}</b> <span class=mu>${dateText(s.turn)}, ${esc(s.race)}, ${s.worlds} worlds, ` +
-          `${new Date(s.when).toLocaleString()}</span></span><span>${buttons}</span></div>`
-        );
-      })
-      .join('')
-  );
-}
+          `${new 

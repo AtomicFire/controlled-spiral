@@ -36,7 +36,7 @@ function mapView(r) {
 // the page's light/dark theme colours.
 const MAP_COL = {
   '--tx': '#dfe6ff', '--mu': '#8a94c0', '--un': '#6b76a8', '--ok': '#58d68d', '--bad': '#e5604d',
-  '--rs': '#f2d64b', '--p0': '#4fd1c5', '--p1': '#f6ad55', '--p2': '#fc6f8f',
+  '--rs': '#f2d64b', '--p0': '#4fd1c5', '--p1': '#f6ad55', '--p2': '#fc6f8f', '--p3': '#b794f6', '--p4': '#d4e157',
   '--detect': '#4678ff', '--identify': '#9fd3ff',
 };
 // The scan zone colours as [r, g, b] (matching --detect and --identify).
@@ -138,7 +138,7 @@ const GLOW_RES = 0.75;
 const GLOW_PAD = 80; // ly of margin around the galaxy
 let GLOW = { key: null };
 function glowSprite() {
-  const key = GAL.rot + ':' + GW + ':' + G.pl.length;
+  const key = GAL.rot + ':' + GW + ':' + G.pl.length + ':' + GAL.shape;
   if (GLOW.key === key) return GLOW;
   const k = GLOW_RES;
   const cv = document.createElement('canvas');
@@ -152,10 +152,12 @@ function glowSprite() {
   x.save();
   x.translate(X(GW / 2), Y(GH / 2));
   x.scale(1, tilt);
+  // A bright core for spirals and ellipticals; rings and clusters have little in the middle.
+  const cs = { spiral: 1, elliptical: 1.25, ring: 0.2, clusters: 0.25 }[GAL.shape || 'spiral'] || 1;
   const core = x.createRadialGradient(0, 0, 0, 0, 0, rMax * 1.05);
-  core.addColorStop(0, 'rgba(255,236,200,0.55)');
-  core.addColorStop(0.1, 'rgba(255,214,170,0.30)');
-  core.addColorStop(0.3, 'rgba(170,150,255,0.14)');
+  core.addColorStop(0, `rgba(255,236,200,${(0.55 * cs).toFixed(3)})`);
+  core.addColorStop(0.1, `rgba(255,214,170,${(0.3 * cs).toFixed(3)})`);
+  core.addColorStop(0.3, `rgba(170,150,255,${(0.14 * Math.min(1, cs * 1.5)).toFixed(3)})`);
   core.addColorStop(0.65, 'rgba(110,120,240,0.07)');
   core.addColorStop(1, 'rgba(80,90,200,0)');
   x.fillStyle = core;
@@ -507,7 +509,8 @@ function draw() {
   // Zoomed out, only key worlds are named: your capital (homeworld, else largest world) and each
   // rival's largest world as far as you know (from scans and intelligence).
   const capital = homeId != null ? homeId : bigId;
-  const rivalTop = [1, 2]
+  const rivalTop = G.P.map((P, o) => o)
+    .filter(o => o > 0)
     .map(o => {
       const known = G.pl.filter(p => p.k && p.k.o == o);
       return known.length ? known.reduce((b, p) => (knownPop(p) > knownPop(b) ? p : b)).id : null;
@@ -1230,41 +1233,4 @@ function setCentre(x, y) {
       // Pinch zoom.
       const d = Math.hypot(pts[k[0]][0] - pts[k[1]][0], pts[k[0]][1] - pts[k[1]][1]);
       if (!dr.d0) {
-        dr.d0 = d;
-        dr.z0 = G.z || 1;
-      }
-      dr.m = 1;
-      // Zoom around the midpoint between the two fingers.
-      zoomAt((pts[k[0]][0] + pts[k[1]][0]) / 2, (pts[k[0]][1] + pts[k[1]][1]) / 2, (dr.z0 * d) / dr.d0);
-    } else if (dr.m || Math.hypot(e.clientX - dr.x, e.clientY - dr.y) > 6) {
-      // Pan (only once the pointer has moved more than 6px, so taps still work).
-      dr.m = 1;
-      setCentre(dr.cx - (e.clientX - dr.x) / G.sc, dr.cy - (e.clientY - dr.y) / G.sc);
-      draw();
-    }
-  });
-
-  const up = e => {
-    delete pts[e.pointerId];
-    if (dr && dr.m) {
-      // Swallow the click that follows a drag.
-      G.nc = 1;
-      setTimeout(() => (G.nc = 0), 60);
-    }
-    if (!Object.keys(pts).length) dr = null;
-  };
-  cv.addEventListener('pointerup', up);
-  cv.addEventListener('pointercancel', up);
-
-  cv.addEventListener(
-    'wheel',
-    e => {
-      if (!G) return;
-      e.preventDefault();
-      // Zoom in proportion to how far the wheel/trackpad moved, capped so one flick isn't huge.
-      const step = Math.max(-0.25, Math.min(0.25, -e.deltaY * 0.0012));
-      zoomAt(e.clientX, e.clientY, (G.z || 1) * Math.exp(step));
-    },
-    { passive: false }
-  );
-}
+        dr.d0 = d

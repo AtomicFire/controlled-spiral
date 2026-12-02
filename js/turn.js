@@ -33,7 +33,7 @@ function endTurn() {
   //   'area':  defend a world or point (the post): chase enemies only inside the area, and go
   //            back to the post once the enemy is beaten or has left the area.
   // Every empire's fleets can intercept (the AI sets it on its defenders; see aiDefend).
-  G.fl
+  withScanners(() => G.fl
     .filter(f => f.ic && !f.scrap)
     .forEach(f => {
       const ic = f.ic;
@@ -60,7 +60,7 @@ function endTurn() {
           }
         }
       }
-    });
+    }));
 
   // Your fleets with no weapons (scouts, colony ships) don't linger at hostile worlds: an enemy
   // world, or one with armed enemy ships. Scouts carry on scouting: they head for the nearest
@@ -87,7 +87,7 @@ function endTurn() {
     });
 
   G.P.forEach((P, o) => {
-    if (P.ai) aiPlay(o);
+    if (P.ai) withScanners(() => aiPlay(o));
   });
 
   // Every player's worlds: grow, mine, produce, research.
@@ -299,28 +299,22 @@ function endTurn() {
   G.pl.forEach(abandonIfEmpty);
 
   scan();
-  aiScan(1);
-  aiScan(2);
+  G.P.forEach((P, o) => P.ai && aiScan(o));
 
-  // Victory: WIN worlds (half the galaxy), or no rival has worlds or colony ships left.
-  const cnt = [0, 1, 2].map(o => G.pl.filter(p => p.o == o).length);
+  // Victory: hold WIN worlds (see setVictory), or no rival has worlds or colony ships left;
+  // under a score rule, the highest score when the deadline comes.
+  const cnt = G.P.map((P, o) => G.pl.filter(p => p.o == o).length);
   const alive = o => cnt[o] > 0 || G.fl.some(f => f.o == o && fs(f).col > 0);
-  if (cnt[0] >= WIN || (!alive(1) && !alive(2))) {
+  const rivalsLeft = G.P.some((P, o) => o > 0 && alive(o));
+  if (cnt[0] >= WIN || !rivalsLeft) {
     G.over = 1;
     log('Victory! You rule the galaxy.');
   } else if (!alive(0)) {
     G.over = 1;
     log('Your empire has fallen.');
-  }
-
-  // Every turn gets a report (even an empty one), shown at the top of the Report tab.
-  G.turn++;
-  G.rp = false;
-  G.reps.unshift({ t: G.turn, ev: G.ev });
-  G.reps.length = Math.min(G.reps.length, 10);
-  G.showOld = false; // earlier reports start hidden again
-  G.scrollTop = true;
-  if (!G.over) G.drawer = 'rep'; // the new month's report opens in the right panel
-  saveGame(AUTOSAVE); // keep the latest turn (errors, e.g. storage full, are ignored here)
-  render();
-}
+  } else if (G.cfg.endTurn && G.turn + 1 >= G.cfg.endTurn) {
+    const scores = G.P.map((P, o) => ({ o, s: alive(o) ? score(o) : 0 })).sort((a, b) => b.s - a.s);
+    G.over = 1;
+    G.finalScores = scores;
+    if (scores[0].o == 0) log(`Victory! Your empire has the highest score: ${scores[0].s}.`);
+    e

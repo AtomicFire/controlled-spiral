@@ -46,7 +46,7 @@ function outliner() {
     '<button data-a=end class="on endturn" title="End the month: everyone\u2019s orders are carried out (Space)">End month</button>' +
     '</div>' +
     '<div class="ol-stats sis">' +
-    statIcon('worlds', `${own.length}<span class=mu>/${WIN}</span>`, `${own.length} held; ${WIN} wins the game`) +
+    statIcon('worlds', isFinite(WIN) ? `${own.length}<span class=mu>/${WIN}</span>` : own.length, isFinite(WIN) ? `${own.length} held; ${WIN} wins the game` : `${own.length} held`) +
     statIcon('goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'all worlds') +
     statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
     statIcon('res', `${FLD[P.fld].split(' ')[0]} ${P.t[P.fld] + 1}<span class=mu> ${left != null ? left + 'mo' : '–'}</span>`,
@@ -463,6 +463,4 @@ document.addEventListener('dblclick', e => {
   if (!r || !G) return;
   const t = r.dataset.a == 'olw' ? G.pl[+r.dataset.v] : G.fl.find(f => f.id == +r.dataset.v);
   if (!t) return;
-  Object.assign(G, { cx: t.x, cy: t.y, z: Math.max(G.z || 1, 2.5) });
-  render();
-});
+  Object.assign(G,

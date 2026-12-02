@@ -1,5 +1,5 @@
 /* Colours: dark theme by default, light theme when the device prefers it.
-   --p0/--p1/--p2 are the three players; --rs/--fe/--bo/--ge are industry/iron/boron/germanium. */
+   --p0 to --p4 are the players (you, then up to four rivals); --rs/--fe/--bo/--ge are industry/iron/boron/germanium. */
 :root {
   color-scheme: dark;
   --bg: #0b1020;
@@ -10,6 +10,8 @@
   --p0: #4fd1c5;
   --p1: #f6ad55;
   --p2: #fc6f8f;
+  --p3: #b794f6;
+  --p4: #d4e157;
   --un: #6b76a8;
   --ok: #58d68d;
   --bad: #e5604d;
@@ -35,6 +37,8 @@
     --p0: #0e8f86;
     --p1: #c26d0a;
     --p2: #c42f58;
+    --p3: #7c4dcc;
+    --p4: #7a8a12;
     --un: #8a93b8;
     --ok: #1f9d55;
     --bad: #c0392b;
@@ -979,6 +983,14 @@ kbd {
   border-color: color-mix(in srgb, var(--p2) 70%, var(--ln));
   box-shadow: inset 0 3px 0 var(--p2);
 }
+#right[data-owner='3'] {
+  border-color: color-mix(in srgb, var(--p3) 70%, var(--ln));
+  box-shadow: inset 0 3px 0 var(--p3);
+}
+#right[data-owner='4'] {
+  border-color: color-mix(in srgb, var(--p4) 70%, var(--ln));
+  box-shadow: inset 0 3px 0 var(--p4);
+}
 #right[data-owner='-1'] {
   box-shadow: inset 0 3px 0 var(--un);
 }
@@ -1147,23 +1159,4 @@ kbd {
   stroke-linejoin: round;
 }
 /* Fleet orders summary. */
-.fchip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px 2px 4px;
-  border: 1px solid var(--ln);
-  border-radius: 6px;
-  font-size: 13px;
-}
-.fsum {
-  padding: 2px 12px 8px;
-}
-.ol-h .ol-nextq {
-  margin: 0;
-  padding: 0 6px;
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  color: var(--bad);
-  border-color: var(--bad);
-}
+.f
