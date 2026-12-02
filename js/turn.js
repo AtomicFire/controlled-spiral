@@ -339,6 +339,8 @@ function endTurn() {
     else log(`The ${NAMEP[scores[0].o]} wins with a score of ${scores[0].s} to your ${scores.find(x => x.o == 0).s}.`);
   }
 
+  recordHistory();
+
   // Every turn gets a report (even an empty one), shown at the top of the Report tab.
   G.turn++;
   G.rp = false;

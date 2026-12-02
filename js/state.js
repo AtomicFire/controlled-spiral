@@ -26,6 +26,19 @@ function goalText() {
   return `eliminate ${all}`;
 }
 
+// Month-by-month figures for the Empire History charts (G.hist): yours exactly, and each
+// rival's worlds as far as you know them (fog of war applies to the past too).
+const HIST_MAX = 1200;
+function recordHistory() {
+  const own = G.pl.filter(p => p.o == 0);
+  const war = G.fl.filter(f => f.o == 0).reduce((a, f) => a + fs(f).atk, 0);
+  const rivals = {};
+  G.P.forEach((P, o) => o > 0 && (rivals[o] = G.pl.filter(p => p.k && p.k.o == o).length));
+  G.hist = G.hist || [];
+  G.hist.push({ t: G.turn, w: own.length, pop: Math.round(own.reduce((a, p) => a + p.pop, 0)), goods: own.reduce((a, p) => a + res(p), 0), atk: Math.round(war), rivals });
+  if (G.hist.length > HIST_MAX) G.hist.splice(0, G.hist.length - HIST_MAX);
+}
+
 // A player's score (for the score victory): 10 per world, 1 per 10k people, 5 per tech level,
 // and 1 per 5 attack of its warships.
 function score(o) {

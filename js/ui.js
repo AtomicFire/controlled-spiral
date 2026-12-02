@@ -470,8 +470,8 @@ function pRes() {
 // ---------- Empire tab: Worlds, Rivals, Technology ----------
 
 function pEmp() {
-  const [cur, tabs] = subTabs('emp', [['worlds', 'Worlds'], ['fleets', 'Fleets'], ['rivals', 'Rivals'], ['tech', 'Technology']]);
-  return tabs + { worlds: empWorlds, fleets: empFleets, rivals: empRivals, tech: empTech }[cur]();
+  const [cur, tabs] = subTabs('emp', [['worlds', 'Worlds'], ['fleets', 'Fleets'], ['rivals', 'Rivals'], ['tech', 'Technology'], ['hist', 'History']]);
+  return tabs + { worlds: empWorlds, fleets: empFleets, rivals: empRivals, tech: empTech, hist: empHistory }[cur]();
 }
 
 // Sorting for the Empire lists: G.esort[list] = {k, d} (key and direction, 1 or -1). sortBar
@@ -574,6 +574,41 @@ function empWorlds() {
           '</div></div>'
       )
       .join('')
+  );
+}
+
+// Empire History: small line charts of your worlds (and rivals' known worlds), population,
+// goods and warship attack, month by month since this was first recorded.
+function empHistory() {
+  const H = G.hist || [];
+  if (H.length < 2) return '<p class=mu>History builds up month by month: check back after a few months.</p>';
+  const chart = (title, series, fmt = v => v) => {
+    const W = 360;
+    const Ht = 110;
+    const pad = { l: 34, r: 8, t: 8, b: 18 };
+    const max = Math.max(1, ...series.flatMap(s => s.v));
+    const xs = i => pad.l + (i / (H.length - 1)) * (W - pad.l - pad.r);
+    const ys = v => pad.t + (1 - v / max) * (Ht - pad.t - pad.b);
+    const lines = series
+      .map(s => `<polyline fill="none" stroke="var(${s.col})" stroke-width="${s.main ? 1.8 : 1.2}" ${s.main ? '' : 'stroke-dasharray="3 2"'} points="${s.v.map((v, i) => f1(xs(i)) + ',' + f1(ys(v))).join(' ')}"/>`)
+      .join('');
+    const last = series.map(s => `<span style="color:var(${s.col})">${s.name} ${fmt(s.v[s.v.length - 1])}</span>`).join(' \u00b7 ');
+    return (
+      `<div class=hchart><div class=hhead><b>${title}</b><span class=mu>${last}</span></div>` +
+      `<svg viewBox="0 0 ${W} ${Ht}" width="100%" role=img aria-label="${title}">` +
+      `<line x1=${pad.l} y1=${Ht - pad.b} x2=${W - pad.r} y2=${Ht - pad.b} stroke="var(--ln)"/>` +
+      `<text x=${pad.l - 4} y=${pad.t + 8} text-anchor=end class=hax>${fmt(max)}</text><text x=${pad.l - 4} y=${Ht - pad.b} text-anchor=end class=hax>0</text>` +
+      `<text x=${pad.l} y=${Ht - 4} class=hax>${dateText(H[0].t)}</text><text x=${W - pad.r} y=${Ht - 4} text-anchor=end class=hax>${dateText(H[H.length - 1].t)}</text>` +
+      lines + '</svg></div>'
+    );
+  };
+  const rivalIds = G.P.map((P, o) => o).filter(o => o > 0 && G.met[o]);
+  return (
+    '<p class=mu>Your figures, month by month. Rivals show only the worlds you know they hold (dashed).</p>' +
+    chart('Worlds', [{ name: 'You', col: '--p0', main: 1, v: H.map(h => h.w) }, ...rivalIds.map(o => ({ name: NAMEP[o], col: COL[o], v: H.map(h => (h.rivals && h.rivals[o]) || 0) }))]) +
+    chart('Population', [{ name: 'You', col: '--p0', main: 1, v: H.map(h => h.pop) }], v => R0(v) + 'k') +
+    chart('Goods per month', [{ name: 'You', col: '--rs', main: 1, v: H.map(h => h.goods) }]) +
+    chart('Warship attack', [{ name: 'You', col: '--bad', main: 1, v: H.map(h => h.atk) }])
   );
 }
 

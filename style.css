@@ -1289,3 +1289,21 @@ kbd {
 .round > div {
   margin-left: 10px;
 }
+/* Empire history charts. */
+.hchart {
+  border: 1px solid var(--ln);
+  border-radius: 8px;
+  padding: 6px 8px 2px;
+  margin: 0 0 8px;
+}
+.hhead {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.hchart .hax {
+  font-size: 9px;
+  fill: var(--mu);
+}
