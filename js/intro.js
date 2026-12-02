@@ -355,6 +355,7 @@ function introHelp(back) {
     sec(
       'Ships and fleets',
       '<p>Design ship classes from a hull and parts: engines, weapons, armor, shields, scanners, cloaks and colonists. ' +
+        'As research unlocks better parts, <b>Upgrade</b> on the Designs screen swaps them in like for like. ' +
         'Ships travel in <b>fleets</b>: select a fleet, then choose a world or a point in space as its destination. ' +
         'Colony ships settle unclaimed worlds or invade rival ones. ' +
         'Your <b>command points</b> limit the size of your navy; you gain more with each world you hold, every 20 factories and each level of Logistics research.</p>',
