@@ -48,6 +48,17 @@ const mc = n => MAP_COL[n] || n;
 // a soft bright crest where each zone ends (identify pale blue, detect blue, the same colours as
 // the distances on the card), and a thin darker band just outside the identify crest so it
 // stands out. SCAN_FRAMES frames cover one ripple's movement; a few shares are kept.
+// Draw image img scaled into (dx, dy, dw, dh), but only the part inside the w x h view. Zoomed in,
+// the galaxy glow, territory and scan ranges are many times bigger than the window, and scaling
+// the whole image every frame is very slow in some browsers (Firefox especially).
+function drawVisible(x, img, dx, dy, dw, dh, w, h) {
+  const x0 = Math.max(0, dx), y0 = Math.max(0, dy);
+  const x1 = Math.min(w, dx + dw), y1 = Math.min(h, dy + dh);
+  if (x1 <= x0 || y1 <= y0) return;
+  const kx = img.width / dw, ky = img.height / dh; // image px per screen px
+  x.drawImage(img, (x0 - dx) * kx, (y0 - dy) * ky, (x1 - x0) * kx, (y1 - y0) * ky, x0, y0, x1 - x0, y1 - y0);
+}
+
 const COV = {}; // offscreen canvas for the scan coverage layer
 const COV_PULSE_MS = 6000; // one fade in and out of the scan coverage layer
 const SCAN_FRAMES = 16;
@@ -338,7 +349,7 @@ function draw() {
     // The glow is pre-drawn once per game (see glowSprite) and just scaled into place.
     const gs = glowSprite();
     x.globalCompositeOperation = 'lighter';
-    x.drawImage(gs.cv, X(-GLOW_PAD), Y(-GLOW_PAD), (GW + 2 * GLOW_PAD) * sc, (GH + 2 * GLOW_PAD) * sc);
+    drawVisible(x, gs.cv, X(-GLOW_PAD), Y(-GLOW_PAD), (GW + 2 * GLOW_PAD) * sc, (GH + 2 * GLOW_PAD) * sc, r.width, r.height);
     x.globalCompositeOperation = 'source-over';
 
     if (L.terr) drawTerritory(x, r, sc, mc);
@@ -407,14 +418,7 @@ function draw() {
     const frames = scanFrames(share);
     const i = Math.floor(((performance.now() / SCAN_PULSE_MS) % 1) * frames.length); // ripples drift outward
     const R = range * sc;
-    // Only the part of the sprite that's on screen (a zoomed-in range is far bigger than the
-    // window, and scaling all of it every frame is slow in some browsers).
-    const dx = X(gx) - R;
-    const dy = Y(gy) - R;
-    const k = SCAN_SPRITE / (R * 2); // sprite px per screen px
-    const x0 = Math.max(0, dx), y0 = Math.max(0, dy);
-    const x1 = Math.min(r.width, dx + R * 2), y1 = Math.min(r.height, dy + R * 2);
-    if (x1 > x0 && y1 > y0) x.drawImage(frames[i], (x0 - dx) * k, (y0 - dy) * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
+    drawVisible(x, frames[i], X(gx) - R, Y(gy) - R, R * 2, R * 2, r.width, r.height);
   };
   if (L.scan && sp && sp.o == 0 && G.focus != 'fleet' && G.focus != 'none') scanZone(sp.x, sp.y, psr(sp), scanShare(sp));
   if (L.scan && sf && sf.o == 0 && G.focus == 'fleet') scanZone(sf.x, sf.y, fleetScan(sf), detailShare(G.P[0]));
@@ -914,7 +918,7 @@ function drawTerritory(x, r, sc, css) {
     x.globalAlpha = o == 0 ? 0.18 : 0.13;
     x.imageSmoothingEnabled = true;
     // Grid point (i, j) is at galaxy (i, j) x TERR_CELL, the centre of image pixel (i, j).
-    x.drawImage(t.img, X(-TERR_CELL / 2), Y(-TERR_CELL / 2), T.nx * TERR_CELL * sc, T.ny * TERR_CELL * sc);
+    drawVisible(x, t.img, X(-TERR_CELL / 2), Y(-TERR_CELL / 2), T.nx * TERR_CELL * sc, T.ny * TERR_CELL * sc, r.width, r.height);
     x.globalAlpha = 0.7;
     x.strokeStyle = col;
     x.lineWidth = o == 0 ? 1.6 : 1.3;
@@ -1109,15 +1113,31 @@ function zoomAt(sx, sy, z) {
   const r = $('#cv').getBoundingClientRect();
   const px = sx - r.left;
   const py = sy - r.top;
-  const wx = (px - G.ox) / G.sc; // galaxy point under the cursor before zooming
-  const wy = (py - G.oy) / G.sc;
+  // The view as it stands (worked out here rather than taken from the last frame drawn, since
+  // several zoom steps can come before the next frame).
+  const v = mapView(r);
+  const fit = Math.min(v.w / GW, v.h / GH);
+  const sc0 = fit * (G.z || 1);
+  const wx = (G.cx == null ? GW / 2 : G.cx) + (px - v.x) / sc0; // galaxy point under the cursor
+  const wy = (G.cy == null ? GH / 2 : G.cy) + (py - v.y) / sc0;
   G.z = Math.max(1, Math.min(8, z));
   // Keep the point under the cursor in place (even at full zoom-out, so the view never jumps
   // back to the centre; the Fit button does that).
-  const v = mapView(r);
-  const sc = Math.min(v.w / GW, v.h / GH) * G.z;
+  const sc = fit * G.z;
   setCentre(wx - (px - v.x) / sc, wy - (py - v.y) / sc);
-  draw();
+  drawSoon();
+}
+
+// Redraw the map on the next frame, once, however many times it's asked for before then (a
+// trackpad sends dozens of wheel events a second).
+let drawQueued = false;
+function drawSoon() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => {
+    drawQueued = false;
+    if (G) draw();
+  });
 }
 
 // Move the view's centre, keeping it within the galaxy so you can't lose the map off-screen.
