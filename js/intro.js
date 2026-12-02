@@ -408,4 +408,42 @@ function introHelp(back) {
       '<p>Design ship classes from a hull and parts: engines, weapons, armor, shields, scanners, cloaks and colonists. ' +
         'As research unlocks better parts, <b>Upgrade</b> on the Designs screen swaps them in like for like. ' +
         'Ship icons are drawn in your empire\u2019s ship style (picked at setup; every rival has its own), with rings for weapons, boxes for modules and coloured exhausts for engines. ' +
-        'Ships travel in <b>fleets</b>: select a fleet, then choose a world or a point in space as its
+        'Ships travel in <b>fleets</b>: select a fleet, then choose a world or a point in space as its destination. ' +
+        'Colony ships settle unclaimed worlds or invade rival ones. ' +
+        'Your <b>command points</b> limit the size of your navy; you gain more with each world you hold, every 20 factories and each level of Logistics research.</p>',
+      ILLO.fleets
+    ) +
+    sec(
+      'Scanning and stealth',
+      '<p>You only see what your scanners see. Within the outer zone they <b class=detect>detect</b> fleets and worlds; ' +
+        'within the inner zone they also <b class=identify>identify</b> them, revealing what they are. ' +
+        'Cloaks shrink the distance at which enemies can spot your ships, and jammers make them harder to identify. ' +
+        'Scanning actively reaches further but makes your fleet easier to spot. ' +
+        'The <b>Scan coverage (intel)</b> map layer (under Layers) shows, fading in and out, everywhere you can see, and in <b style="color:var(--bad)">red</b> how far your rivals can probably see, estimated from what you know of their worlds, fleets and Scanners tech.</p>',
+      ILLO.scan
+    ) +
+    sec('Territory', '<p>Each world claims the space around it, and nearby worlds merge into larger regions, shown with dotted borders.</p>', ILLO.territory) +
+    sec(
+      'Combat',
+      '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, shields weaken beams, and jammers weaken missiles. ' +
+        'When you attack a world, its ships and defenses are hit first; you can then order a <b>bombardment</b> of its population ' +
+        'and <b>invade</b> with colony ships, whose troops fight over several months. Damaged ships are repaired at your worlds.</p>' +
+        '<p>A red cross marks where a battle took place last month; select the world to open the battle summary.</p>',
+      ILLO.combat
+    ) +
+    sec(
+      'Controls',
+      '<p>Drag to pan; scroll or pinch to zoom. Click a world or fleet on the map or in the list on the left to select it; its details and actions ' +
+        'appear in the panel on the right. Click empty space or press <b>Esc</b> to deselect.</p>' +
+        '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there, or hold <b>Shift</b> to preview the course and click to confirm. ' +
+        'Right-click a world with no fleet selected for a quick menu. The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left.</p>' +
+        '<p>At the top left, <b>Menu</b> saves and loads games and returns to the main menu, and <b>Report</b> turns red when something needs your attention. ' +
+        'Hover over an icon or button to see what it means.</p>' +
+        '<p>Keyboard: <b>Space</b> ends the month, <b>Tab</b> selects your next idle fleet, <b>Q</b> the next world with an empty production queue, <b>F</b> centres the map on your selection, ' +
+        '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>B</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
+        '<b>W A S D</b> or the arrow keys pan, <b>+</b> and <b>\u2212</b> zoom, <b>[</b> and <b>]</b> switch the right panel\u2019s tabs, ' +
+        '<b>Ctrl+1\u20139</b> gives the selected fleet a number key, and <b>Esc</b> cancels or deselects.</p>'
+    ) +
+    back
+  );
+}

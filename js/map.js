@@ -1233,4 +1233,41 @@ function setCentre(x, y) {
       // Pinch zoom.
       const d = Math.hypot(pts[k[0]][0] - pts[k[1]][0], pts[k[0]][1] - pts[k[1]][1]);
       if (!dr.d0) {
-        dr.d0 = d
+        dr.d0 = d;
+        dr.z0 = G.z || 1;
+      }
+      dr.m = 1;
+      // Zoom around the midpoint between the two fingers.
+      zoomAt((pts[k[0]][0] + pts[k[1]][0]) / 2, (pts[k[0]][1] + pts[k[1]][1]) / 2, (dr.z0 * d) / dr.d0);
+    } else if (dr.m || Math.hypot(e.clientX - dr.x, e.clientY - dr.y) > 6) {
+      // Pan (only once the pointer has moved more than 6px, so taps still work).
+      dr.m = 1;
+      setCentre(dr.cx - (e.clientX - dr.x) / G.sc, dr.cy - (e.clientY - dr.y) / G.sc);
+      draw();
+    }
+  });
+
+  const up = e => {
+    delete pts[e.pointerId];
+    if (dr && dr.m) {
+      // Swallow the click that follows a drag.
+      G.nc = 1;
+      setTimeout(() => (G.nc = 0), 60);
+    }
+    if (!Object.keys(pts).length) dr = null;
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+
+  cv.addEventListener(
+    'wheel',
+    e => {
+      if (!G) return;
+      e.preventDefault();
+      // Zoom in proportion to how far the wheel/trackpad moved, capped so one flick isn't huge.
+      const step = Math.max(-0.25, Math.min(0.25, -e.deltaY * 0.0012));
+      zoomAt(e.clientX, e.clientY, (G.z || 1) * Math.exp(step));
+    },
+    { passive: false }
+  );
+}

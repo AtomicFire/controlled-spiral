@@ -290,4 +290,40 @@ const GALAXY_SHAPES = [
 const VICTORY = [
   { k: 'half', n: 'Hold half the worlds', share: 1 / 2 },
   { k: 'third', n: 'Hold a third of the worlds', share: 1 / 3 },
-  { k: 'twothirds', n: 'Hold two thirds of the worlds', share
+  { k: 'twothirds', n: 'Hold two thirds of the worlds', share: 2 / 3 },
+  { k: 'last', n: 'Last empire standing' },
+  { k: 'score2525', n: 'Highest score in 2525', year: 2525 },
+  { k: 'score2550', n: 'Highest score in 2550', year: 2550 },
+];
+// The year the game starts in; each turn is a month (see dateText in state.js).
+// Build number shown on the title screen: the number of commits in the published version.
+// Raise it with each release.
+const BUILD = 78;
+const START_YEAR = 2500;
+// Your empire's name if you don't choose one on the setup screen.
+const DEFAULT_EMPIRE = 'Terran Accord';
+const COL = ['--p0', '--p1', '--p2', '--p3', '--p4'];
+const FLD = { w: 'Weapons', p: 'Propulsion', a: 'Armor', e: 'Economy', s: 'Scanners', c: 'Electronic warfare', l: 'Logistics' };
+
+// Star counts the player can choose from on the start screen. Raise MAX_STARS freely:
+// the galaxy grows to fit, and star names are generated (see names.js).
+const MIN_STARS = 24;
+const MAX_STARS = 500;
+const DEFAULT_STARS = 150;
+
+// Per-game galaxy settings, set by setGalaxySize: number of stars, map size in ly (scaled
+// so star density stays the same whatever the count), and worlds needed to win (half).
+let NPL, GW, GH, WIN;
+function setGalaxySize(n) {
+  const k = Math.sqrt(n / 72); // 72 stars = 1600 x 1060 ly
+  NPL = n;
+  GW = Math.round(1600 * k);
+  GH = Math.round(1060 * k);
+  WIN = Math.ceil(n / 2);
+}
+// Worlds needed to win under victory rule k (Infinity when holding worlds doesn't win).
+function setVictory(k) {
+  const v = VICTORY.find(x => x.k == k) || VICTORY[0];
+  WIN = v.share ? Math.ceil(NPL * v.share) : Infinity;
+}
+setGalaxySize(DEFAULT_STARS);

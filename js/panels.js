@@ -463,4 +463,6 @@ document.addEventListener('dblclick', e => {
   if (!r || !G) return;
   const t = r.dataset.a == 'olw' ? G.pl[+r.dataset.v] : G.fl.find(f => f.id == +r.dataset.v);
   if (!t) return;
-  Object.assign(G,
+  Object.assign(G, { cx: t.x, cy: t.y, z: Math.max(G.z || 1, 2.5) });
+  render();
+});

@@ -1118,4 +1118,146 @@ function invadeOdds(f) {
   const p = G.pl[f.at];
   const col = fs(f).col + (p.siege && p.siege.o == 0 ? p.siege.troops : 0);
   const k = p.k;
-  con
+  const known = k && k.pop != null && k.t >= G.turn - 1;
+  const est = known ? `${k.approx ? 'about ' : ''}${k.pop}k` : 'an unknown number of';
+  let verdict = '<span class=mu>odds unknown (get a closer scan)</span>';
+  if (known) {
+    const fc = groundForecast(col, k.pop, p.def || 0);
+    verdict = fc.win
+      ? `<b style="color:var(--ok)">likely to win in about ${turnsText(fc.turns)}</b>`
+      : `<span class=bd>likely to lose</span> (bombard the population first, or bring more colony ships)`;
+  }
+  return `Invasion: your ${Math.round(col)}k troops against ${est} defenders, fighting over several months: ${verdict}.`;
+}
+
+// A world whose population has been wiped out is abandoned: everything on it is lost.
+function abandonIfEmpty(p) {
+  if (p.o < 0 || p.pop >= 1) return;
+  const o = p.o;
+  if (o == 0 || det(p.x, p.y)) evt(o == 0 ? 'alert' : 'combat', `${p.n} ${o == 0 ? '(yours)' : '(' + NAMEP[o] + ')'} has lost its entire population and is now abandoned.`, p.id);
+  setOwner(p, -1, { pop: 0, fac: 0, mn: 0, def: 0 });
+}
+
+// ---------- Fleet descriptions ----------
+
+// Your currently selected fleet (or undefined).
+const fl = () => G.fl.find(f => f.id == G.fsel && f.o == 0);
+
+const where = f => {
+  const here = f.at != null ? 'At ' + G.pl[f.at].n : 'In deep space near ' + nearestPlanet(f).n;
+  if (f.o || !moving(f)) return here;
+  return (f.at != null ? here + ', bound for ' : 'En route to ') + targetName(f);
+};
+
+// e.g. "2x Scout, 1x Frigate"
+const desc = f =>
+  Object.entries(f.sh)
+    .filter(e => e[1] > 0)
+    .map(([d, n]) => n + 'x ' + G.P[f.o].ds[d].n)
+    .join(', ');
+
+// ---------- Colony production plans ----------
+
+// Each of your worlds can have a plan that keeps its production queue topped up automatically.
+// New colonies get defaultPlan(); edit it on the Planet tab.
+//   on: plan active
+//   mf: keep building mines and factories, in equal numbers (a mine first), up to what the population can run
+//   scan: keep upgrading to the best planetary scanner your tech allows
+//   guards: number of armed ships to keep stationed at the world, of design guardDesign
+//   defs: number of defenses to build
+const defaultPlan = () => ({ on: true, mf: true, scan: true, guards: 2, guardDesign: 2, defs: 2 });
+
+// The best planetary scanner level player P's tech allows.
+const bestScanner = P => SCN.reduce((b, S, l) => (l > 1 && ok(P, { s: S.req }) ? l : b), 1);
+
+// Queue the plan's next items at world p, keeping at most 2 items queued (manual items count).
+// Order: the first few mines/factories, then the scanner, defenses, guards, then more mines/factories.
+function applyPlan(p) {
+  const pl = p.plan;
+  if (!pl || !pl.on || p.o != 0) return;
+  const P = G.P[0];
+  const queued = t => p.q.filter(i => i.t == t).length;
+  const room = slots(p);
+  const nextMF = () => {
+    if (!pl.mf) return null;
+    const f = p.fac + queued('fac');
+    const m = p.mn + queued('mine');
+    if (f >= room && m >= room) return null;
+    return (m <= f && m < room) || f >= room ? 'mine' : 'fac';
+  };
+  const guardDesign = P.ds[pl.guardDesign] && !P.ds[pl.guardDesign].arch ? pl.guardDesign : 2;
+  const guardsHere = G.fl
+    .filter(f => f.o == 0 && f.at == p.id && !moving(f))
+    .reduce((a, f) => a + Object.entries(f.sh).filter(([d]) => ds(P, P.ds[d]).atk > 0).reduce((b, e) => b + e[1], 0), 0);
+  const guardsQueued = () => p.q.filter(i => i.t == 'ship' && ds(P, P.ds[i.d]).atk > 0).length;
+
+  let tries = 0;
+  while (p.q.length < 2 && tries++ < 5) {
+    const early = p.fac + p.mn + queued('fac') + queued('mine') < 4;
+    const mf = nextMF();
+    const wantScan = pl.scan && bestScanner(P) > (p.sc || 1) && !queued('scan');
+    const defs = p.def + queued('def');
+    const wantDef = defs < (pl.defs == -1 ? Infinity : pl.defs || 0) && defs < defCap(p); // -1: fill every slot
+    const wantGuard = guardsHere + guardsQueued() < pl.guards;
+    if (mf && early) q(p, mf);
+    else if (wantScan) q(p, 'scan', bestScanner(P));
+    else if (wantDef) q(p, 'def');
+    else if (wantGuard) q(p, 'ship', guardDesign);
+    else if (mf) q(p, mf);
+    else break;
+  }
+}
+
+// Would world p's plan queue anything once its current queue has finished? Checked on a copy
+// that counts queued items as built.
+function planWants(p) {
+  if (!p.plan || !p.plan.on) return false;
+  const n = t => p.q.filter(i => i.t == t).length;
+  const scanQ = p.q.filter(i => i.t == 'scan').map(i => i.lv);
+  const copy = { ...p, q: [], fac: p.fac + n('fac'), mn: p.mn + n('mine'), def: (p.def || 0) + n('def'), sc: Math.max(p.sc || 1, ...scanQ) };
+  applyPlan(copy);
+  return copy.q.length > 0;
+}
+
+// ---------- Production forecast ----------
+
+// Simulate planet p's queue for up to 80 turns. For each item returns
+// t = turn it completes (null if never), lim = turns spent waiting on each resource,
+// and pop = true if it's a colony ship the world lacks the colonists for right now.
+function qsim(p) {
+  const P = G.P[p.o];
+  const a = res(p) * (1 - P.pct / 100);
+  const s = [...p.s];
+  const gain = mined(p);
+  const take = refine(p).take;
+  const rem = p.q.map(it => [...it.rem]);
+  const out = p.q.map(it => ({
+    t: null,
+    lim: [0, 0, 0, 0],
+    pop: it.t == 'ship' && p.pop - ds(P, P.ds[it.d]).col < MIN_POP_LEFT && ds(P, P.ds[it.d]).col > 0,
+  }));
+  let i0 = 0;
+
+  for (let t = 1; t <= 80 && i0 < rem.length; t++) {
+    for (let k = 0; k < 3; k++) s[k] = Math.max(0, s[k] + gain[k] - take[k]);
+    let av = a + (t == 1 ? p.credit || 0 : 0);
+    while (i0 < rem.length) {
+      const r = rem[i0];
+      let done = true;
+      for (let k = 0; k < 4; k++) {
+        const pay = Math.min(r[k], k ? s[k - 1] : av);
+        r[k] -= pay;
+        if (k) s[k - 1] -= pay;
+        else av -= pay;
+        if (r[k] > 1e-9) {
+          done = false;
+          out[i0].lim[k]++;
+        }
+      }
+      if (!done) break;
+      out[i0].t = t;
+      i0++;
+    }
+  }
+  return out;
+}

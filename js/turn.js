@@ -317,4 +317,17 @@ function endTurn() {
     G.over = 1;
     G.finalScores = scores;
     if (scores[0].o == 0) log(`Victory! Your empire has the highest score: ${scores[0].s}.`);
-    e
+    else log(`The ${NAMEP[scores[0].o]} wins with a score of ${scores[0].s} to your ${scores.find(x => x.o == 0).s}.`);
+  }
+
+  // Every turn gets a report (even an empty one), shown at the top of the Report tab.
+  G.turn++;
+  G.rp = false;
+  G.reps.unshift({ t: G.turn, ev: G.ev });
+  G.reps.length = Math.min(G.reps.length, 10);
+  G.showOld = false; // earlier reports start hidden again
+  G.scrollTop = true;
+  if (!G.over) G.drawer = 'rep'; // the new month's report opens in the right panel
+  saveGame(AUTOSAVE); // keep the latest turn (errors, e.g. storage full, are ignored here)
+  render();
+}

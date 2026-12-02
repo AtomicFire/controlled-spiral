@@ -80,4 +80,12 @@ function saveList() {
         const asking = SAVE_UI.del == s.name;
         const buttons = asking
           ? `<span class=bd>Delete for good?</span> <button data-a=delyes data-v="${n}" class=on>Yes, delete</button><button data-a=delno data-v="${n}">Keep</button>`
-          : `<button data-a=load data-v="${n}">Load</button><button data-a=delsave data-v="
+          : `<button data-a=load data-v="${n}">Load</button><button data-a=delsave data-v="${n}">Delete</button>`;
+        return (
+          `<div class=row><span><b>${n}</b> <span class=mu>${dateText(s.turn)}, ${esc(s.race)}, ${s.worlds} worlds, ` +
+          `${new Date(s.when).toLocaleString()}</span></span><span>${buttons}</span></div>`
+        );
+      })
+      .join('')
+  );
+}

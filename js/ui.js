@@ -647,6 +647,28 @@ const evList = ev =>
     .join('');
 
 // The latest report, with filters and earlier reports behind buttons.
+// Your fleets with no orders: stopped, not auto-scouting, intercepting or being scrapped
+// (the ones Tab cycles through).
+const idleFleets = () => G.fl.filter(f => f.o == 0 && !moving(f) && f.auto == null && !f.scrap && !f.ic).sort((a, b) => a.id - b.id);
+
+// "Needs attention" at the top of the latest report: worlds attacked, research finished, empty
+// production queues and idle fleets, each with buttons to jump straight to it.
+function attentionList(r) {
+  const rows = [];
+  const btns = (list, f, max = 6) =>
+    list.slice(0, max).map(f).join('') + (list.length > max ? ` <span class=mu>+${list.length - max} more</span>` : '');
+  const attacked = [...new Set(r.ev.filter(e => e.k == 'alert' && e.pid != null).map(e => e.pid))].map(id => G.pl[id]);
+  if (attacked.length) rows.push(['bd', `\u2694 ${attacked.length} world${attacked.length > 1 ? 's' : ''} attacked`, btns(attacked, p => `<button data-a=wsel data-v=${p.id}>${p.n}</button>`)]);
+  const res = r.ev.filter(e => e.k == 'research').length;
+  if (res) rows.push(['', `Research: ${res} new level${res > 1 ? 's' : ''}`, '<button data-a=drawer data-v=res>Open research</button>']);
+  const empty = emptyQueues();
+  if (empty.length) rows.push(['bd', `${empty.length} empty production queue${empty.length > 1 ? 's' : ''}`, btns(empty, p => `<button data-a=wprod data-v=${p.id}>${p.n}</button>`)]);
+  const idle = idleFleets();
+  if (idle.length) rows.push(['', `${idle.length} idle fleet${idle.length > 1 ? 's' : ''} <span class=mu>(Tab)</span>`, btns(idle, f => `<button data-a=olf data-v=${f.id}>${fname(f)}</button>`)]);
+  if (!rows.length) return '';
+  return '<div class=attn><h4>Needs attention</h4>' + rows.map(([c, t, b]) => `<div class=attn-row><span class="${c}">${t}</span><span class=attn-b>${b}</span></div>`).join('') + '</div>';
+}
+
 function pRep() {
   if (!G.reps.length) return '<p class=mu>No reports yet. A report appears here at the end of each month.</p>';
   const one = r => {
@@ -659,7 +681,7 @@ function pRep() {
   if (G.repFilt) {
     s += '<p>' + EO.map(k => `<label style="margin-right:10px"><input type=checkbox data-a=rf data-v=${k} ${shown(k) ? 'checked' : ''}> ${EVK[k][0]}</label>`).join('') + '</p>';
   }
-  s += one(latest);
+  s += attentionList(latest) + one(latest);
   if (older.length) {
     s += `<p><button data-a=old class="${G.showOld ? 'on' : ''}">` +
       `${G.showOld ? 'Hide' : 'Show'} earlier reports (${older.length})</button></p>`;
@@ -1296,7 +1318,7 @@ addEventListener('keydown', e => {
   }
   if (k == 'Tab') {
     e.preventDefault();
-    const idle = G.fl.filter(f => f.o == 0 && !moving(f) && f.auto == null && !f.scrap && !f.ic).sort((a, b) => a.id - b.id);
+    const idle = idleFleets();
     if (!idle.length) return;
     const i = idle.findIndex(f => f.id == G.fsel && G.focus == 'fleet');
     const f = idle[(i + (e.shiftKey ? -1 : 1) + idle.length) % idle.length] || idle[0];
@@ -1396,4 +1418,19 @@ addEventListener('keydown', e => {
     if (el == cur) return;
     hide();
     if (!el) return;
-    const text = el == svg
+    const text = el == svg ? st.textContent : el.getAttribute('title') || el.dataset.tt;
+    if (!text) return;
+    cur = el;
+    if (el.hasAttribute('title')) {
+      el.dataset.tt = el.getAttribute('title');
+      el.removeAttribute('title');
+    }
+    timer = setTimeout(() => cur == el && el.isConnected && show(text, pos[0], pos[1], el), TT_DELAY);
+  });
+  document.addEventListener('mousemove', e => (pos = [e.clientX, e.clientY]), { passive: true });
+  document.addEventListener('mousedown', hide, true);
+  document.addEventListener('wheel', hide, { passive: true });
+  document.addEventListener('keydown', hide, true);
+  // Re-rendering replaces the hovered element, so check it's still there.
+  setInterval(() => cur && !cur.isConnected && hide(), 300);
+}
