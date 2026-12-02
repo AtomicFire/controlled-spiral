@@ -241,6 +241,13 @@ function endTurn() {
           f.scan = 'active';
         }
         if (f.o == 0) evt(kind, fname(f) + ' (' + desc(f) + ') arrived at ' + t.n + '.', t.id, f.id);
+        // Waypoints: on to the next world of its route (a patrol puts this one back at the end).
+        if (f.route && f.route.length) {
+          f.dest = f.route.shift();
+          if (f.patrol) f.route.push(t.id);
+          if (f.dest == f.at) f.dest = null;
+          if (!f.route.length && !f.patrol) f.route = null;
+        }
       } else {
         f.at = null;
         f.wp = null;

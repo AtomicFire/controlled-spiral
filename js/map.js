@@ -511,6 +511,24 @@ function draw() {
           routeLabel = { px: X(t.x), py: Y(t.y), pri: -1, text: d + ' ly \u00b7 ' + turnsText(Math.ceil(d / fs(f).spd)), col: mc('--tx'), alpha: 1, bg: true };
         }
       });
+    // Waypoints after the destination: fainter dotted legs (a patrol closes the loop).
+    G.fl
+      .filter(f => f.o == 0 && f.route && f.route.length && f.dest != null)
+      .forEach(f => {
+        const sel = f.id == G.fsel && G.focus == 'fleet';
+        const pts = [G.pl[f.dest], ...f.route.map(id => G.pl[id])];
+        if (f.patrol) pts.push(G.pl[f.dest]);
+        x.globalAlpha = sel ? 0.7 : 0.25;
+        x.strokeStyle = mc('--p0');
+        x.lineWidth = 1;
+        x.setLineDash([2, 4]);
+        x.beginPath();
+        x.moveTo(X(pts[0].x), Y(pts[0].y));
+        pts.slice(1).forEach(p => x.lineTo(X(p.x), Y(p.y)));
+        x.stroke();
+        x.setLineDash([]);
+        x.globalAlpha = 1;
+      });
   }
 
   // Course preview (hold Shift, or while picking a destination): a line from the selected fleet
@@ -1018,6 +1036,9 @@ function sendFleet(f, p, wx, wy) {
   setAuto(f, null);
   f.wd = null;
   f.tgt = null;
+  f.route = null; // a new order replaces any waypoints
+  f.patrol = false;
+  if (f.at != null) f.from = f.at; // where it set off from (for a there-and-back patrol)
   if (p) {
     f.dest = p.id === f.at ? null : p.id;
     f.wp = null;
@@ -1025,6 +1046,19 @@ function sendFleet(f, p, wx, wy) {
     f.dest = null;
     f.wp = { x: Math.max(0, Math.min(GW, Math.round(wx))), y: Math.max(0, Math.min(GH, Math.round(wy))) };
   }
+}
+
+// Add world p to the end of fleet f's route: the fleet goes to its destination, then on to
+// each waypoint in turn (f.route, world ids). With f.patrol it loops round them for ever.
+function addWaypoint(f, p) {
+  setAuto(f, null);
+  f.tgt = null;
+  if (f.dest == null && !f.wp) {
+    if (p.id != f.at) f.dest = p.id;
+    if (f.patrol && f.at != null) f.route = [...(f.route || []), f.at]; // (start of the loop)
+    return;
+  }
+  f.route = [...(f.route || []), p.id];
 }
 
 // The world under a map point if it's within a few pixels, else the point itself.
@@ -1043,6 +1077,11 @@ $('#cv').addEventListener('contextmenu', e => {
   const wy = (e.clientY - r.top - G.oy) / G.sc;
   const tgt = snapTarget({ x: wx, y: wy });
   const f = G.focus == 'fleet' && fl();
+  // Ctrl (or Cmd) + right-click on a world adds it as the next waypoint of your fleet's route.
+  if (f && tgt.n && (e.ctrlKey || e.metaKey)) {
+    addWaypoint(f, tgt);
+    return render();
+  }
   if (f) {
     sendFleet(f, tgt.n ? tgt : null, wx, wy);
     G.arm = false;

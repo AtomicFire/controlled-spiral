@@ -206,7 +206,16 @@ function fleetOrders(f, t) {
   if (t.col && f.dest != null) s += `<p>Destination ${wlink(G.pl[f.dest])}: ${colonyInfo(G.pl[f.dest])}.</p>`;
 
   // Moving: right-click the map (hold Shift to preview). Touch screens get a button instead.
-  s += '<p class="hint mu">Right-click the map to move here · or hold <kbd>Shift</kbd> and click</p>';
+  s += '<p class="hint mu">Right-click the map to move here · or hold <kbd>Shift</kbd> and click · <kbd>Ctrl</kbd>+right-click a world to add a waypoint</p>';
+  // Waypoints: the route after the current destination, and the patrol loop.
+  if (f.route && f.route.length) {
+    s += `<p>Then: ${f.route.map(id => wlink(G.pl[id])).join(' \u2192 ')}${f.patrol ? ' \u21bb' : ''} ` +
+      `<button data-a=patrol class="${f.patrol ? 'on' : ''}" title="Keep going round the route">Patrol${f.patrol ? ': on' : ''}</button>` +
+      '<button data-a=clearroute>Clear route</button></p>';
+  } else if (moving(f) && f.dest != null) {
+    const home = f.at != null ? f.at : f.from;
+    if (home != null && home != f.dest) s += `<p class=mu><button data-a=patrol title="Go back and forth between the two worlds">Patrol between ${G.pl[home].n} and ${G.pl[f.dest].n}</button></p>`;
+  }
   const armHint = 'Tap a world or empty space';
   s += `<p><button data-a=arm class="touch-only ${G.arm ? 'on' : ''}">${G.arm ? armHint : 'Set destination'}</button>`;
   if (moving(f)) s += '<button data-a=stop>Stop</button>';
@@ -1205,6 +1214,19 @@ document.addEventListener('click', e => {
     G.dr = { h: d.h, s: [...d.s], edit: +v };
     G.sub.design = 'new';
   } else if (a == 'nextq') nextEmptyQueue();
+  else if (a == 'patrol') {
+    const f = fl();
+    if (f) {
+      f.patrol = !f.patrol;
+      // A simple there-and-back patrol: the starting world becomes the route back.
+      const home = f.at != null ? f.at : f.from;
+      if (f.patrol && !(f.route && f.route.length) && home != null) f.route = [home];
+      if (!f.patrol && f.route && f.route.length == 1 && f.route[0] == home) f.route = null;
+    }
+  } else if (a == 'clearroute') {
+    const f = fl();
+    if (f) Object.assign(f, { route: null, patrol: false });
+  }
   else if (a == 'tool') {
     // Map tools: measure, or draw lines and circles (see the map click handler in map.js).
     G.tool = G.tool == v ? null : v;
