@@ -376,7 +376,7 @@ function introHelp(back) {
     sec(
       'Winning',
       '<p>By default, control half the worlds in the galaxy, or be the last empire left with worlds or colony ships.</p>' +
-        '<p>The setup screen sets the galaxy\u2019s size, shape (spiral, ring, clusters or elliptical) and number of rivals (one to four), ' +
+        '<p>The setup screen sets the galaxy\u2019s size, shape (spiral, ring, clusters or elliptical), number of rivals (one to four) and their difficulty, ' +
         'and other ways to win: a different share of the worlds, last empire standing, or the highest score at a set date ' +
         '(score counts worlds, people, tech levels and warships). A <b>seed</b> makes the same galaxy every time with the same settings, ' +
         'so you can replay one or share it; the game menu shows each game\u2019s seed.</p>'
@@ -437,12 +437,16 @@ function introHelp(back) {
       '<p>Drag to pan; scroll or pinch to zoom. Click a world or fleet on the map or in the list on the left to select it; its details and actions ' +
         'appear in the panel on the right. Click empty space or press <b>Esc</b> to deselect.</p>' +
         '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there, or hold <b>Shift</b> to preview the course and click to confirm. ' +
-        'Right-click a world with no fleet selected for a quick menu. The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left.</p>' +
+        '<b>Ctrl+right-click</b> more worlds to add waypoints, and turn on <b>Patrol</b> in its orders to loop the route. ' +
+        'Right-click a world with no fleet selected for a quick menu: send your nearest idle fleets there, or make it your <b>rally point</b>, where new warships gather. ' +
+        'The Report, Research, Designs, Empire and Log screens open from the buttons at the bottom left. Each month\u2019s report starts with what needs your attention; ' +
+        'the Empire screen has sortable lists of your worlds and fleets, and charts of your history.</p>' +
+        '<p>For planning, <b>Measure</b> (above the map, or <b>M</b>) gives the distance and travel time between two points, and <b>Line</b> and <b>Circle</b> draw marks that stay with the game.</p>' +
         '<p>At the top left, <b>Menu</b> saves and loads games and returns to the main menu, and <b>Report</b> turns red when something needs your attention. ' +
         'Hover over an icon or button to see what it means.</p>' +
         '<p>Keyboard: <b>Space</b> ends the month, <b>Tab</b> selects your next idle fleet, <b>Q</b> the next world with an empty production queue, <b>F</b> centres the map on your selection, ' +
         '<b>P</b> opens the selected world\u2019s production queue, <b>R</b> <b>T</b> <b>B</b> <b>E</b> <b>L</b> open the Report, Research, Designs, Empire and Log, ' +
-        '<b>W A S D</b> or the arrow keys pan, <b>+</b> and <b>\u2212</b> zoom, <b>[</b> and <b>]</b> switch the right panel\u2019s tabs, ' +
+        '<b>W A S D</b> or the arrow keys pan, <b>+</b> and <b>\u2212</b> zoom, <b>[</b> and <b>]</b> switch the right panel\u2019s tabs, <b>M</b> measures, ' +
         '<b>Ctrl+1\u20139</b> gives the selected fleet a number key, and <b>Esc</b> cancels or deselects.</p>'
     ) +
     back
