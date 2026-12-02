@@ -460,8 +460,27 @@ function pRes() {
 // ---------- Empire tab: Worlds, Rivals, Technology ----------
 
 function pEmp() {
-  const [cur, tabs] = subTabs('emp', [['worlds', 'Worlds'], ['rivals', 'Rivals'], ['tech', 'Technology']]);
-  return tabs + { worlds: empWorlds, rivals: empRivals, tech: empTech }[cur]();
+  const [cur, tabs] = subTabs('emp', [['worlds', 'Worlds'], ['fleets', 'Fleets'], ['rivals', 'Rivals'], ['tech', 'Technology']]);
+  return tabs + { worlds: empWorlds, fleets: empFleets, rivals: empRivals, tech: empTech }[cur]();
+}
+
+// Sorting for the Empire lists: G.esort[list] = {k, d} (key and direction, 1 or -1). sortBar
+// draws the buttons (clicking the current key again reverses it); sortList sorts by it.
+function sortBar(list, keys) {
+  const s = (G.esort || {})[list] || { k: keys[0][0], d: keys[0][2] || 1 };
+  return (
+    '<div class=sortbar><span class=mu>Sort:</span>' +
+    keys.map(([k, l]) => `<button data-a=esort data-k=${list} data-v=${k} class="${s.k == k ? 'on' : ''}">${l}${s.k == k ? (s.d > 0 ? ' \u25b2' : ' \u25bc') : ''}</button>`).join('') +
+    '</div>'
+  );
+}
+function sortList(list, items, keys, val) {
+  const s = (G.esort || {})[list] || { k: keys[0][0], d: keys[0][2] || 1 };
+  return items.slice().sort((a, b) => {
+    const x = val(a, s.k);
+    const y = val(b, s.k);
+    return (typeof x == 'string' ? x.localeCompare(y) : x - y) * s.d;
+  });
 }
 
 // Small line icons for figures (16x16, drawn in the text colour). Each shows with a tooltip
@@ -526,7 +545,8 @@ function empWorlds() {
     statIcon('ships', mf.reduce((a, f) => a + fs(f).n, 0)) +
     statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
     '</div>' +
-    own
+    sortBar('worlds', WORLD_SORT) +
+    sortList('worlds', own, WORLD_SORT, (p, k) => ({ name: p.n, pop: p.pop, goods: res(p), def: p.def || 0, queue: p.q.length }[k]))
       .map(
         p =>
           // Name, tags and queue state on the top line; figures underneath.
@@ -543,6 +563,35 @@ function empWorlds() {
           statIcon('scan', p.sc || 1, `level ${p.sc || 1}, ${SCN[p.sc || 1].n}`) +
           '</div></div>'
       )
+      .join('')
+  );
+}
+
+// Sort keys for the Empire lists: [key, label, default direction].
+const WORLD_SORT = [['name', 'Name', 1], ['pop', 'Population', -1], ['goods', 'Goods', -1], ['def', 'Defenses', -1], ['queue', 'Queue', 1]];
+const FLEET_SORT = [['name', 'Name', 1], ['ships', 'Ships', -1], ['atk', 'Attack', -1], ['spd', 'Speed', -1], ['doing', 'Status', 1]];
+
+// Your fleets, sortable: what each is doing and its main figures.
+function empFleets() {
+  const mine = G.fl.filter(f => f.o == 0);
+  if (!mine.length) return '<p class=mu>No fleets.</p>';
+  return (
+    sortBar('fleets', FLEET_SORT) +
+    sortList('fleets', mine, FLEET_SORT, (f, k) => ({ name: fname(f), ships: fs(f).n, atk: fs(f).atk, spd: fs(f).spd, doing: fleetDoing(f) }[k]))
+      .map(f => {
+        const t = fs(f);
+        return (
+          `<div class=wrow><div class=dtop><button data-a=olf data-v=${f.id}>${esc(fname(f))}</button><span class=wtag>${f.at != null && !moving(f) ? 'at ' + G.pl[f.at].n : ''}</span>` +
+          `<span class="wq ${fleetDoing(f) == 'idle' ? 'bd' : 'mu'}">${fleetDoing(f)}</span></div>` +
+          '<div class="dstat mu sis">' +
+          statIcon('ships', t.n) +
+          statIcon('atk', R0(t.atk)) +
+          statIcon('arm', R0(t.hp) + (t.hpMax > t.hp + 0.5 ? `<span class=bd>/${R0(t.hpMax)}</span>` : '')) +
+          statIcon('spd', t.spd + ' ly') +
+          (t.col ? statIcon('pop', t.col + 'k', 'colonists carried') : '') +
+          '</div></div>'
+        );
+      })
       .join('')
   );
 }
@@ -1154,6 +1203,13 @@ document.addEventListener('click', e => {
     G.dr = { h: d.h, s: [...d.s], edit: +v };
     G.sub.design = 'new';
   } else if (a == 'nextq') nextEmptyQueue();
+  else if (a == 'esort') {
+    // Empire list sorting: a new key starts in its default direction; the same key reverses.
+    G.esort = G.esort || {};
+    const keys = b.dataset.k == 'worlds' ? WORLD_SORT : FLEET_SORT;
+    const cur = G.esort[b.dataset.k] || { k: keys[0][0], d: keys[0][2] };
+    G.esort[b.dataset.k] = cur.k == v ? { k: v, d: -cur.d } : { k: v, d: keys.find(x => x[0] == v)[2] };
+  }
   else if (a == 'dnew') {
     G.dr = { h: 1, s: ['eng', 'beam', 'arm', 'none'] };
     G.sub.design = 'new';

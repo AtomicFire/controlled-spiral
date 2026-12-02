@@ -1256,3 +1256,17 @@ kbd {
   padding: 2px 7px;
   font-size: 12px;
 }
+/* Empire lists: sort buttons. */
+.sortbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin: 2px 0 4px;
+  font-size: 12px;
+}
+.sortbar button {
+  margin: 0;
+  padding: 2px 7px;
+  font-size: 12px;
+}

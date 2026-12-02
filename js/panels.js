@@ -28,6 +28,17 @@ const ctab = kind => (G.ctab = G.ctab || { planet: 'over', fleet: 'orders' })[ki
 
 // ---------- Outliner (left) ----------
 
+// What your fleet f is doing, in a word or two (outliner, Empire fleets list).
+function fleetDoing(f) {
+  const t = target(f);
+  if (f.scrap) return 'scrapping';
+  if (f.ic) return 'guard';
+  if (f.auto != null) return 'exploring';
+  if (f.tgt != null) return 'intercept';
+  if (t) return `\u2192 ${f.dest != null ? G.pl[f.dest].n : 'space'} ${Math.ceil(dist(f, t) / fs(f).spd)}mo`;
+  return 'idle';
+}
+
 function outliner() {
   const P = G.P[0];
   const own = G.pl.filter(p => p.o == 0);
@@ -75,18 +86,7 @@ function outliner() {
   const fleets = G.fl
     .filter(f => f.o == 0)
     .map(f => {
-      const t = target(f);
-      const doing = f.scrap
-        ? 'scrapping'
-        : f.ic
-          ? 'guard'
-          : f.auto != null
-            ? 'exploring'
-            : f.tgt != null
-              ? 'intercept'
-              : t
-                ? `→ ${f.dest != null ? G.pl[f.dest].n : 'space'} ${Math.ceil(dist(f, t) / fs(f).spd)}mo`
-                : 'idle';
+      const doing = fleetDoing(f);
       const g = groupOf(f.id);
       const sel = G.focus == 'fleet' && G.fsel == f.id;
       return `<div class="ol-row ${sel ? 'sel' : ''}" data-a=olf data-v=${f.id} title="${esc(fname(f))}: ${desc(f)} (double-click to centre)">` +
