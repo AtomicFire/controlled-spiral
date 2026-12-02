@@ -231,6 +231,9 @@ canvas {
   font-size: 13px;
   background: color-mix(in srgb, var(--pn) 88%, transparent);
 }
+#tools button.on {
+  background: var(--p0);
+}
 #lyr {
   position: absolute;
   top: 44px;
@@ -1274,4 +1277,7 @@ kbd {
   border-top: 1px solid var(--ln);
   margin: 3px 0;
   padding: 0;
+}
+#tools .tools-gap {
+  width: 8px;
 }

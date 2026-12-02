@@ -435,6 +435,56 @@ function draw() {
 
   x.font = '11px sans-serif';
 
+  // Your planning marks (lines and circles), the measurement, and the shape being drawn.
+  const markCol = 'rgba(223,230,255,0.75)';
+  const tag = (text, px, py) => {
+    x.font = '11px sans-serif';
+    const w = x.measureText(text).width;
+    // Keep it inside the map area.
+    px = Math.max(v.x - v.w / 2 + 4, Math.min(v.x + v.w / 2 - w - 8, px));
+    py = Math.max(v.y - v.h / 2 + 14, Math.min(v.y + v.h / 2 - 4, py));
+    x.globalAlpha = 0.8;
+    x.fillStyle = '#000';
+    x.fillRect(px - 3, py - 11, w + 6, 15);
+    x.globalAlpha = 1;
+    x.fillStyle = mc('--tx');
+    x.fillText(text, px, py);
+  };
+  const shape = (m, a = 0.75) => {
+    x.globalAlpha = a;
+    x.strokeStyle = markCol;
+    x.lineWidth = 1.3;
+    x.setLineDash([6, 4]);
+    x.beginPath();
+    if (m.t == 'circle') x.arc(X(m.c.x), Y(m.c.y), m.r * sc, 0, 7);
+    else {
+      x.moveTo(X(m.a.x), Y(m.a.y));
+      x.lineTo(X(m.b.x), Y(m.b.y));
+    }
+    x.stroke();
+    x.setLineDash([]);
+    x.globalAlpha = 1;
+  };
+  (G.marks || []).forEach(m => {
+    shape(m);
+    if (m.t == 'circle') tag(m.r + ' ly', X(m.c.x) + m.r * sc * 0.71 + 4, Y(m.c.y) - m.r * sc * 0.71);
+  });
+  const measureLabel = (a, b) => {
+    const d = Math.round(dist(a, b));
+    const [spd, who] = toolSpeed();
+    return `${d} ly \u00b7 ${turnsText(Math.max(1, Math.ceil(d / spd)))} for ${who}`;
+  };
+  if (G.measure) {
+    shape({ t: 'line', a: G.measure.a, b: G.measure.b }, 0.95);
+    tag(measureLabel(G.measure.a, G.measure.b), X(G.measure.b.x) + 8, Y(G.measure.b.y) - 6);
+  }
+  if (G.tool && G.toolA && G.mouse) {
+    const m = G.tool == 'circle' ? { t: 'circle', c: G.toolA, r: dist(G.toolA, G.mouse) } : { t: 'line', a: G.toolA, b: G.mouse };
+    shape(m, 0.5);
+    const label = G.tool == 'measure' ? measureLabel(G.toolA, G.mouse) : G.tool == 'circle' ? Math.round(m.r) + ' ly radius' : Math.round(dist(G.toolA, G.mouse)) + ' ly';
+    tag(label, X(G.mouse.x) + 12, Y(G.mouse.y) - 8);
+  }
+
   // Routes of your moving fleets: faint dashed lines. The fleet the selection card is showing
   // gets a brighter line and a distance/turns label by its destination (placed with the names).
   const extraBoxes = []; // things world names should avoid (battle markers)
@@ -1001,6 +1051,42 @@ $('#cv').addEventListener('contextmenu', e => {
   if (tgt.n) showMenu(e.clientX, e.clientY, tgt);
 });
 
+// Map tools (G.tool): 'measure' shows the distance between two clicked points and how long the
+// trip takes; 'line' and 'circle' add a shape to G.marks (kept with the game) for planning.
+// Points snap to a world when you click close to one.
+function toolPoint(e) {
+  const r = $('#cv').getBoundingClientRect();
+  const cx = e.clientX - r.left;
+  const cy = e.clientY - r.top;
+  const p = G.pl.find(q => q._sx != null && Math.hypot(q._sx - cx, q._sy - cy) < 10);
+  return p ? { x: p.x, y: p.y } : { x: (cx - G.ox) / G.sc, y: (cy - G.oy) / G.sc };
+}
+function toolClick(e) {
+  const pt = toolPoint(e);
+  if (!G.toolA) {
+    G.toolA = pt;
+    G.measure = null;
+  } else {
+    if (G.tool == 'measure') G.measure = { a: G.toolA, b: pt };
+    else {
+      G.marks = G.marks || [];
+      if (G.tool == 'line') G.marks.push({ t: 'line', a: G.toolA, b: pt });
+      else G.marks.push({ t: 'circle', c: G.toolA, r: Math.round(dist(G.toolA, pt)) });
+    }
+    G.toolA = null;
+  }
+  render();
+}
+// The speed travel times are given at: the selected fleet's (if yours), else your fastest
+// ship class's. Returns [speed, what it is].
+function toolSpeed() {
+  const f = G.focus == 'fleet' && G.fl.find(x => x.id == G.fsel && x.o == 0);
+  if (f) return [fs(f).spd, esc(fname(f))];
+  const P = G.P[0];
+  const best = Math.max(...P.ds.filter(d => !d.arch).map(d => ds(P, d).spd));
+  return [best, 'your fastest ship'];
+}
+
 // Tap on the map: select a fleet, select a world, or set the selected fleet's destination.
 // Shift+click (while previewing a course) sends the selected fleet there, like a right-click.
 $('#cv').addEventListener('click', e => {
@@ -1019,6 +1105,7 @@ $('#cv').addEventListener('click', e => {
     G.nc = 0;
     return;
   }
+  if (G.tool) return toolClick(e);
   const r = e.target.getBoundingClientRect();
   const cx = e.clientX - r.left;
   const cy = e.clientY - r.top;
@@ -1183,6 +1270,7 @@ function setCentre(x, y) {
     G.mouse = { x: (e.clientX - r.left - G.ox) / G.sc, y: (e.clientY - r.top - G.oy) / G.sc };
     G.shift = e.shiftKey;
     updateStatus();
+    if (G.tool && G.toolA && !dr) draw(); // preview the shape being drawn
     if (G.arm || G.shift) {
       G.hover = G.mouse;
       if (!dr) draw();

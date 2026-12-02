@@ -900,6 +900,7 @@ const SHORTCUTS = [
   ['Ctrl+1\u20139', 'Give the selected fleet a number key (1\u20139 selects it, twice centres)'],
   ['Right-click', 'Send the selected fleet there'],
   ['Shift + click', 'Preview the course, then click to send the fleet there'],
+  ['M', 'Measure distances on the map (Line and Circle draw)'],
   ['Esc', 'Cancel, close, or deselect'],
 ];
 const shortcutList = () =>
@@ -1204,6 +1205,15 @@ document.addEventListener('click', e => {
     G.dr = { h: d.h, s: [...d.s], edit: +v };
     G.sub.design = 'new';
   } else if (a == 'nextq') nextEmptyQueue();
+  else if (a == 'tool') {
+    // Map tools: measure, or draw lines and circles (see the map click handler in map.js).
+    G.tool = G.tool == v ? null : v;
+    G.toolA = null;
+    G.measure = null;
+  } else if (a == 'clearmarks') {
+    G.marks = [];
+    G.measure = null;
+  }
   else if (a == 'rally') {
     // Rally point: your new warships built elsewhere head here (one world at a time).
     G.rally = G.rally == +v ? null : +v;
@@ -1348,6 +1358,12 @@ addEventListener('keydown', e => {
   if (k == 'Shift') return; // (the map watches Shift for its course preview)
   hideMenu();
   if (k == 'Escape') {
+    if (G.tool && !overlay) {
+      // Esc first drops a half-drawn shape, then leaves the tool.
+      if (G.toolA) G.toolA = null;
+      else Object.assign(G, { tool: null, measure: null });
+      return render();
+    }
     if (G.bview != null) G.bview = null;
     else if (G.menu) G.menu = false;
     else if (overlay) return;
@@ -1391,6 +1407,10 @@ addEventListener('keydown', e => {
     const i = idle.findIndex(f => f.id == G.fsel && G.focus == 'fleet');
     const f = idle[(i + (e.shiftKey ? -1 : 1) + idle.length) % idle.length] || idle[0];
     Object.assign(G, { fsel: f.id, focus: 'fleet', cx: f.x, cy: f.y, drawer: null });
+    return render();
+  }
+  if (k == 'm') {
+    Object.assign(G, { tool: G.tool == 'measure' ? null : 'measure', toolA: null, measure: null });
     return render();
   }
   if (k == 'f') {

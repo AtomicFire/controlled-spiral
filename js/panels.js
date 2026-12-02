@@ -108,9 +108,14 @@ function outliner() {
 // ---------- Map toolbar and layers ----------
 
 function toolsPanel() {
-  const b = (a, l, t, on) => `<button data-a=${a} title="${t}" class="${on ? 'on' : ''}">${l}</button>`;
+  const b = (a, l, t, on, v = '') => `<button data-a=${a} ${v ? `data-v=${v}` : ''} title="${t}" class="${on ? 'on' : ''}">${l}</button>`;
   return b('zi', '+', 'Zoom in') + b('zo', '−', 'Zoom out') + b('zf', 'Fit', 'Show the whole galaxy') +
-    b('zc', 'Centre', 'Centre on the selection (F)') + b('lyo', 'Layers', 'Map layers', G.lyo);
+    b('zc', 'Centre', 'Centre on the selection (F)') + b('lyo', 'Layers', 'Map layers', G.lyo) +
+    '<span class=tools-gap></span>' +
+    b('tool', 'Measure', 'Measure: click two points for the distance and travel time (M)', G.tool == 'measure', 'measure') +
+    b('tool', 'Line', 'Draw a line: click its two ends', G.tool == 'line', 'line') +
+    b('tool', 'Circle', 'Draw a circle: click its centre, then its edge', G.tool == 'circle', 'circle') +
+    ((G.marks || []).length ? b('clearmarks', 'Clear', 'Remove your lines and circles') : '');
 }
 
 function layerMenu() {
