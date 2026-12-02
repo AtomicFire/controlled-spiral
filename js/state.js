@@ -119,7 +119,8 @@ const baseGoods = p => {
   const P = G.P[p.o];
   return (p.pop / 25 + workingFac(p) * 0.8) * P.r.econ * (1 + 0.08 * P.t.e);
 };
-const res = p => Math.floor(baseGoods(p) + refine(p).goods);
+// Goods world p makes a month (computer players' scaled by the difficulty).
+const res = p => Math.floor((baseGoods(p) + refine(p).goods) * (p.o > 0 && G.P[p.o].ai ? difficulty().goods : 1));
 
 // Minerals mined per turn at world p, [transition, noble, light].
 const mined = p => p.c.map(c => (workingMines(p) * c * G.P[p.o].r.mine) / 100);
@@ -532,6 +533,7 @@ function newGame(ri, speed, name, opts = {}) {
     shape: opts.shape || 'spiral',
     win: opts.win || 'half',
     seed: (opts.seed || '').trim().toUpperCase() || newSeed(),
+    diff: opts.diff || 'normal',
   };
   setVictory(cfg.win);
   const v = VICTORY.find(x => x.k == cfg.win);

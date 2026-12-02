@@ -216,10 +216,10 @@ function aiPlay(o) {
         // while there are still people to conquer.
         f.bomb = f.at != null && from.o >= 0 && from.o != o && !from.def && from.pop > 60;
         if (f.bomb) return;
-        // Otherwise, once strong enough (and after turn 12), attack the nearest rival world it
+        // Otherwise, once strong enough (see DIFFICULTY), attack the nearest rival world it
         // knows of; if it knows of none, go looking.
         // A fleet that called off an attack waits a few months (and for reinforcements).
-        if (s.atk >= 45 && G.turn > 12 && !(f.hold && G.turn - f.hold < 5)) {
+        if (s.atk >= difficulty().attackAt && G.turn > difficulty().from && !(f.hold && G.turn - f.hold < 5)) {
           const t = nearest(G.pl.filter(p => known(p) && known(p).o >= 0 && known(p).o != o));
           const look = nearest(unsurveyed.filter(p => !targeted(p)));
           if (t) f.dest = t.id;

@@ -285,6 +285,15 @@ const GALAXY_SHAPES = [
   ['clusters', 'Clusters', 'Separate star clusters with gaps between them'],
   ['elliptical', 'Elliptical', 'A dense oval swarm, thickest in the middle'],
 ];
+// Computer difficulty: goods = the AI's production multiplier; attackAt = how strong (attack)
+// a fleet must be before it goes on the offensive, and from which month.
+const DIFFICULTY = [
+  { k: 'easy', n: 'Easy', goods: 0.7, attackAt: 70, from: 24 },
+  { k: 'normal', n: 'Normal', goods: 1, attackAt: 45, from: 12 },
+  { k: 'hard', n: 'Hard', goods: 1.4, attackAt: 30, from: 8 },
+];
+const difficulty = () => DIFFICULTY.find(d => d.k == ((G && G.cfg && G.cfg.diff) || 'normal')) || DIFFICULTY[1];
+
 // Ways to win (eliminating every rival always wins too). share = share of worlds to hold;
 // year = the score victory's deadline (the highest score in January of that year wins).
 const VICTORY = [

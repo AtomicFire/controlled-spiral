@@ -982,7 +982,7 @@ function gameMenu() {
   return (
     '<div><h1>Game menu</h1>' +
     `<p class=mu>${dateText(G.turn)} · pace: ships x${sp.ship}, growth x${sp.growth}, research x${sp.research}. The latest month is always kept as "${AUTOSAVE}".</p>` +
-    `<p class=mu>Galaxy: ${NPL} stars, ${(GALAXY_SHAPES.find(s => s[0] == GAL.shape) || GALAXY_SHAPES[0])[1].toLowerCase()}, ${G.P.length - 1} rival${G.P.length > 2 ? 's' : ''}. Goal: ${goalText()}.` +
+    `<p class=mu>Galaxy: ${NPL} stars, ${(GALAXY_SHAPES.find(s => s[0] == GAL.shape) || GALAXY_SHAPES[0])[1].toLowerCase()}, ${G.P.length - 1} rival${G.P.length > 2 ? 's' : ''} (${difficulty().n.toLowerCase()}). Goal: ${goalText()}.` +
     (G.cfg.seed ? ` Seed: <b class=seed>${G.cfg.seed}</b> (the same seed and settings make the same galaxy).` : '') +
     (G.cfg.endTurn ? ` Your score now: <b>${score(0)}</b>.` : '') + '</p>' +
     `<p><input type=text id=svn placeholder="Save name" maxlength=40 value="${esc(G.saveName || '')}"><button data-a=dosave class=on>Save</button>` +
@@ -1363,11 +1363,12 @@ document.addEventListener('input', e => {
   } else if (t.id == 'ns') {
     setGalaxySize(+t.value);
     $('#nsv').innerHTML = galaxySizeText();
-  } else if (['gshape', 'nriv', 'gwin', 'gseed'].includes(t.id)) {
+  } else if (['gshape', 'nriv', 'gwin', 'gseed', 'gdiff'].includes(t.id)) {
     // Setup screen galaxy options.
     if (t.id == 'gshape') INTRO.shape = t.value;
     if (t.id == 'nriv') INTRO.rivals = +t.value;
     if (t.id == 'gwin') INTRO.win = t.value;
+    if (t.id == 'gdiff') INTRO.diff = t.value;
     if (t.id == 'gseed') INTRO.seed = t.value.trim().toUpperCase();
     $('#nsv').innerHTML = galaxySizeText();
     $('#gshapev').textContent = GALAXY_SHAPES.find(s => s[0] == INTRO.shape)[2] + '. Eliminating every rival always wins too.';

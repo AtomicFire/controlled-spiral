@@ -1,7 +1,7 @@
 // Start screens: the title (with a slowly turning galaxy), game setup, saved games and
 // instructions. They're shown in the #ov overlay; INTRO.screen says which one.
 
-const INTRO = { screen: 'title', race: 0, name: '', rivals: DEFAULT_RIVALS, shape: 'spiral', win: 'half', seed: '', style: DEFAULT_SHIP_STYLE };
+const INTRO = { screen: 'title', race: 0, name: '', rivals: DEFAULT_RIVALS, shape: 'spiral', win: 'half', seed: '', style: DEFAULT_SHIP_STYLE, diff: 'normal' };
 
 // Pace multipliers picked on the setup screen (kept between games).
 const PACE_PICK = { ...SPEED_DEFAULT };
@@ -35,7 +35,7 @@ function introAction(a, v) {
     INTRO.style = v;
     intro();
   } else if (a == 'startgame') {
-    newGame(INTRO.race, PACE_PICK, INTRO.name.trim(), { rivals: INTRO.rivals, shape: INTRO.shape, win: INTRO.win, seed: INTRO.seed, style: INTRO.style });
+    newGame(INTRO.race, PACE_PICK, INTRO.name.trim(), { rivals: INTRO.rivals, shape: INTRO.shape, win: INTRO.win, seed: INTRO.seed, style: INTRO.style, diff: INTRO.diff });
   }
   else if (a == 'continue') {
     const latest = saveIndex()[0];
@@ -252,6 +252,7 @@ function introSetup(back) {
     `<label>Shape ${opt('gshape', GALAXY_SHAPES.map(([k, n]) => [k, n]), INTRO.shape)}</label>` +
     `<label>Rivals ${opt('nriv', [...Array(MAX_RIVALS)].map((_, i) => [i + 1, i + 1]), INTRO.rivals)}</label>` +
     `<label>Victory ${opt('gwin', VICTORY.map(v => [v.k, v.n]), INTRO.win)}</label>` +
+    `<label title="Easy: rivals produce less and attack later. Hard: they produce more and attack sooner.">Difficulty ${opt('gdiff', DIFFICULTY.map(d => [d.k, d.n]), INTRO.diff)}</label>` +
     `<label title="The same seed and settings make the same galaxy; leave blank for a random one">Seed <input type=text id=gseed maxlength=12 placeholder="random" value="${esc(INTRO.seed)}" style="width:7.5em;text-transform:uppercase"></label>` +
     '</div>' +
     `<p class=mu id=gshapev>${GALAXY_SHAPES.find(s => s[0] == INTRO.shape)[2]}. Eliminating every rival always wins too.</p>` +
