@@ -1281,3 +1281,11 @@ kbd {
 #tools .tools-gap {
   width: 8px;
 }
+/* Battle summary: round by round. */
+.round {
+  padding: 4px 0;
+  border-top: 1px solid var(--ln);
+}
+.round > div {
+  margin-left: 10px;
+}

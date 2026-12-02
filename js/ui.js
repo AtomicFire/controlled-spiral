@@ -789,6 +789,33 @@ function battleSummary(b) {
     s += `<h3 style="color:var(${COL[x.o]})">${name}${x.alive ? '' : ' <span class=bd>(wiped out)</span>'}</h3>` + statGrid(groups);
   });
 
+  // Round by round: each side's fire (by weapon type, and what shields and jammers stopped),
+  // ships it destroyed and people it killed; then the damage the survivors carry.
+  if (b.rounds && b.rounds.length) {
+    const who = o => `<b style="color:var(${COL[o]})">${o == 0 ? 'You' : NAMEP[o]}</b>`;
+    s += '<h3>Round by round</h3>' + b.rounds.map((log, i) =>
+      `<div class=round><span class=mu>Round ${i + 1}</span>` +
+      log.filter(L => L.b + L.mi + L.ra + L.pop > 0).map(L => {
+        const parts = [['beam', L.b], ['missile', L.mi], ['railgun', L.ra]].filter(x => x[1] >= 0.5).map(([n, v]) => `${R0(v)} ${n}`);
+        const fired = parts.length ? parts.slice(0, -1).join(', ') + (parts.length > 1 ? ' and ' : '') + parts[parts.length - 1] + ' damage' : '';
+        const kills = Object.entries(L.killed).map(([k, n]) => {
+          const [o, name] = [+k.split(':')[0], k.slice(k.indexOf(':') + 1)];
+          return `${n}\u00d7 ${o == 0 ? 'your ' : NAMEP[o] + ' '}${esc(name)}`;
+        });
+        return `<div>${who(L.o)} fired ${fired || 'nothing'}` +
+          (L.blocked >= 0.5 ? ` <span class=mu>(${R0(L.blocked)} stopped by shields and jammers)</span>` : '') +
+          (kills.length ? ` and destroyed <b>${kills.join(', ')}</b>` : '') +
+          (L.pop >= 0.5 ? `, killing ${R0(L.pop)}k people` : '') + '.</div>';
+      }).join('') + '</div>'
+    ).join('');
+    const hurt = b.sides.filter(x => x.damaged && Object.keys(x.damaged).length);
+    if (hurt.length) {
+      s += '<p>' + hurt.map(x => `${who(x.o)} survivors damaged: ` +
+        Object.entries(x.damaged).map(([n, d]) => `${d.n}\u00d7 ${esc(n)} (${R0(d.share * 100)}% armor lost)`).join(', ')).join('<br>') +
+        ' <span class=mu>Damaged ships are repaired at their own worlds.</span></p>';
+    }
+  }
+
   const me = b.sides.find(x => x.o == 0);
   const mine = me ? me.fids.map(id => G.fl.find(f => f.id == id && f.o == 0)).filter(Boolean) : [];
   if (mine.length && b.t == G.turn) {

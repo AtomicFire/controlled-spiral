@@ -85,10 +85,23 @@ function fight(fl, p, label, pid, pos) {
   if (!sides.some(s => sides.some(e => e != s && canHit(s, e)))) return;
   const bombed = s => s.pl && sides.some(e => e.bomb);
 
+  // Ships group g has left with hp armor (defenses use their own armor per installation).
+  const shipsLeft = g => {
+    const per = g.def ? g.hp0 / g.n0 : g.per;
+    return g.hp0 > 0 ? Math.min(g.n0, Math.max(0, Math.ceil(g.hp / per - 0.01))) : g.n0;
+  };
+  const gname = g => (g.def ? g.name + ' (defense)' : g.name);
+
   // Three rounds. Damage scales with how much of a side survives, and is split across enemies.
   // Shields blunt beams, jammers blunt missiles (each up to 60%); railgun-types ignore both.
+  // Each round is logged for the battle summary: what each side fired (by weapon type), how much
+  // shields and jammers stopped, and which ships it destroyed.
+  const rounds = [];
   for (let r = 0; r < 3; r++) {
     const hits = new Map();
+    const by = new Map(); // group -> Map(attacking side -> damage landed)
+    const log = sides.map(s => ({ o: s.o, b: 0, mi: 0, ra: 0, blocked: 0, pop: 0, killed: {} }));
+    const logOf = s => log[sides.indexOf(s)];
     sides.forEach(s => {
       const k = s.hp0 > 0 ? hpNow(s) / s.hp0 : 0;
       if (!k) return;
@@ -99,11 +112,18 @@ function fight(fl, p, label, pid, pos) {
         const ja = e.n ? e.jm / e.n : 0;
         const raw = (s.atk * k * bonus) / en.length;
         let mil = ((s.b * (1 - Math.min(0.6, 0.1 * sa)) + s.mi * (1 - Math.min(0.6, 0.12 * ja)) + s.ra) * k * bonus) / en.length;
+        const L = logOf(s);
+        const fk = (k * bonus) / en.length;
+        L.b += s.b * fk;
+        L.mi += s.mi * fk;
+        L.ra += s.ra * fk;
+        L.blocked += (s.b * Math.min(0.6, 0.1 * sa) + s.mi * Math.min(0.6, 0.12 * ja)) * fk;
         // Bombarding: part of the fire goes at the population (all of it once defenders are gone).
         if (s.bomb && e.pl) {
           const share = hpNow(e) > 0 ? BOMB_SPLIT : 1;
           e.popDmg += raw * share;
           s.dealt += raw * share;
+          L.pop += raw * share * BOMB_KILL;
           mil *= 1 - share;
         }
         // Spread the rest over e's groups by armor x (1 - evasion); each group dodges its evasion.
@@ -113,20 +133,35 @@ function fight(fl, p, label, pid, pos) {
           const aimed = w ? (mil * g.hp * (1 - g.ev)) / w : 0;
           const landed = g.n0 <= 2 ? (R() < g.ev ? 0 : aimed) : aimed * (1 - g.ev);
           hits.set(g, (hits.get(g) || 0) + landed);
+          if (!by.has(g)) by.set(g, new Map());
+          by.get(g).set(s, (by.get(g).get(s) || 0) + landed);
           s.dealt += landed;
         });
       });
     });
-    hits.forEach((d, g) => (g.hp = Math.max(0, g.hp - d)));
+    // Ships destroyed this round, credited to whichever side did them most damage.
+    hits.forEach((d, g) => {
+      const before = shipsLeft(g);
+      g.hp = Math.max(0, g.hp - d);
+      const lost = before - shipsLeft(g);
+      if (lost > 0) {
+        const killer = [...by.get(g).entries()].sort((a, c) => c[1] - a[1])[0][0];
+        const K = logOf(killer).killed;
+        const key = sides.find(s => s.groups.includes(g)).o + ':' + gname(g);
+        K[key] = (K[key] || 0) + lost;
+      }
+    });
+    if (log.some(L => L.b + L.mi + L.ra + L.pop > 0)) rounds.push(log);
   }
 
   // Apply losses: each group keeps as many ships as its remaining armor covers. The record's
   // turn (t) is the turn whose report it appears in.
-  const rec = { id: (G.bid = (G.bid || 0) + 1), t: G.turn + 1, label, pid, x: pos.x, y: pos.y, planet: p ? p.id : null, sides: [] };
+  const rec = { id: (G.bid = (G.bid || 0) + 1), t: G.turn + 1, label, pid, x: pos.x, y: pos.y, planet: p ? p.id : null, sides: [], rounds };
   sides.forEach(s => {
     const before = {};
     const lost = {};
     const left = {};
+    const damaged = {}; // survivors still carrying damage: name -> share of their armor lost
     s.groups.forEach(g => {
       // Ships are lost only when their armor is gone: the survivors share the remaining armor
       // (so they carry the damage). Defenses use their own armor per installation too.
@@ -142,11 +177,12 @@ function fight(fl, p, label, pid, pos) {
         g.f.sh[g.d] = nn;
         g.f.dmg = g.f.dmg || {};
         g.f.dmg[g.d] = nn ? Math.min(0.9 * nn * g.per, Math.max(0, nn * g.per - g.hp)) : 0;
+        if (nn && g.f.dmg[g.d] > 0.5) damaged[nm] = { n: nn, share: g.f.dmg[g.d] / (nn * g.per) };
       }
     });
 
     const side = {
-      o: s.o, before, lost, left, atk: s.atk, hp0: s.hp0, dealt: s.dealt, took: s.hp0 - hpNow(s),
+      o: s.o, before, lost, left, damaged, atk: s.atk, hp0: s.hp0, dealt: s.dealt, took: s.hp0 - hpNow(s),
       alive: hpNow(s) > 0, armed: s.groups.some(g => g.hp > 0 && g.b + g.mi + g.ra > 0), bomb: s.bomb, fids: s.fl.map(f => f.id),
       ev: s.n ? s.groups.filter(g => !g.def).reduce((a, g) => a + g.ev * g.n0, 0) / s.n : 0,
     };
