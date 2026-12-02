@@ -587,6 +587,11 @@ function newGame(ri, speed, name, opts = {}) {
     G.rt[o] = {};
     G.rd[o] = {};
   }
+  // Ship styles (how each empire's ship icons are drawn): yours as chosen, each rival a
+  // different one at random.
+  G.P[0].style = SHIP_STYLES.some(s => s[0] == opts.style) ? opts.style : DEFAULT_SHIP_STYLE;
+  const freeStyles = SHIP_STYLES.map(s => s[0]).filter(k => k != G.P[0].style);
+  G.P.slice(1).forEach(P => (P.style = freeStyles.splice(rr(0, freeStyles.length), 1)[0] || DEFAULT_SHIP_STYLE));
 
   GAL = { shape: cfg.shape, arms: 2, turns: 0.6 + R() * 0.25, rot: R() * 2 * Math.PI };
   if (cfg.shape == 'clusters') GAL.clusters = makeClusters();
@@ -1113,11 +1118,4 @@ function invadeOdds(f) {
   const p = G.pl[f.at];
   const col = fs(f).col + (p.siege && p.siege.o == 0 ? p.siege.troops : 0);
   const k = p.k;
-  const known = k && k.pop != null && k.t >= G.turn - 1;
-  const est = known ? `${k.approx ? 'about ' : ''}${k.pop}k` : 'an unknown number of';
-  let verdict = '<span class=mu>odds unknown (get a closer scan)</span>';
-  if (known) {
-    const fc = groundForecast(col, k.pop, p.def || 0);
-    verdict = fc.win
-      ? `<b style="color:var(--ok)">likely to win in about ${turnsText(fc.turns)}</b>`
-      : `<span c
+  con

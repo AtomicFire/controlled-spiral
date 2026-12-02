@@ -18,41 +18,14 @@ function designTip(P, d) {
 }
 
 function icon(d, px, P = G && G.P[0]) {
-  const sh = SHAPES[d.h];
-  const cells = [];
-  sh.forEach((r, y) => [...r].forEach((c, x) => {
-    if (c == '#') cells.push([x, y]);
-  }));
-
-  let o =
-    `<svg width='${8 * px}' height='${8 * px}' viewBox='0 0 8 8' shape-rendering='crispEdges' style='vertical-align:middle'>` +
+  // Drawn in the owner's ship style (see shipart.js), 8 x px pixels square.
+  const size = 8 * px;
+  return (
+    `<svg width='${size}' height='${size}' viewBox='0 0 32 32' style='vertical-align:middle' class=ship>` +
     (P && d.s && d.s.length ? `<title>${esc(designTip(P, d))}</title>` : '') +
-    cells.map(([x, y]) => `<rect x='${x}' y='${y}' width='1' height='1' fill='var(--un)'/>`).join('');
-
-  const ps = d.s.filter(k => PARTS[k] && PARTS[k].ic);
-  const eng = ps.filter(k => PARTS[k].cat == 'eng');
-  const wp = ps.filter(k => PARTS[k].cat == 'wpn');
-  const ot = ps.filter(k => !PARTS[k].cat);
-
-  // Cell orderings: from the top, from the bottom, and from the centre (ties go to the middle column).
-  const used = new Set();
-  const cd = (a, b) => Math.abs(a[0] - 3.5) - Math.abs(b[0] - 3.5);
-  const top = [...cells].sort((a, b) => a[1] - b[1] || cd(a, b));
-  const bot = [...cells].sort((a, b) => b[1] - a[1] || cd(a, b));
-  const centre = c => Math.abs(c[0] - 3.5) + Math.abs(c[1] - 3.5);
-  const mid = [...cells].sort((a, b) => centre(a) - centre(b));
-
-  const put = (k, l) => {
-    const c = l.find(c => !used.has(c));
-    if (c) {
-      used.add(c);
-      o += `<rect x='${c[0]}' y='${c[1]}' width='1' height='1' fill='${PARTS[k].ic}'/>`;
-    }
-  };
-  wp.forEach(k => put(k, top));
-  eng.forEach(k => put(k, bot));
-  ot.forEach(k => put(k, mid));
-  return o + '</svg>';
+    shipArt((P && P.style) || DEFAULT_SHIP_STYLE, d, size) +
+    '</svg>'
+  );
 }
 
 // ---------- Shared pieces ----------
@@ -1402,4 +1375,25 @@ addEventListener('keydown', e => {
     cur = null;
     box().style.display = 'none';
   };
-  const show = (
+  const show = (text, x, y, el) => {
+    const lines = text.split('\n').map(esc);
+    const t = box();
+    // Things shown with an icon repeat it in the tooltip.
+    const ic = el.querySelector && el.querySelector(':scope > svg.sicon');
+    const head = (ic ? ic.outerHTML + ' ' : '') + lines[0];
+    t.innerHTML = lines.length > 1 ? `<b>${head}</b><br>${lines.slice(1).join('<br>')}` : head;
+    t.style.display = 'block';
+    t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 12)) + 'px';
+    t.style.top = (y + 18 + t.offsetHeight > innerHeight - 8 ? y - t.offsetHeight - 10 : y + 18) + 'px';
+  };
+  document.addEventListener('mouseover', e => {
+    if (!e.target.closest) return;
+    // The nearest element with a title, unless an icon with its own SVG <title> is nearer.
+    let el = e.target.closest('[title], [data-tt]');
+    const svg = e.target.closest('svg');
+    const st = svg && svg.querySelector(':scope > title');
+    if (st && (!el || el.contains(svg))) el = svg;
+    if (el == cur) return;
+    hide();
+    if (!el) return;
+    const text = el == svg

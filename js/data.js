@@ -168,16 +168,6 @@ const FLEET_DETAIL = 0.25;
 const FLEET_DETAIL_PER_TECH = 0.02;
 const FLEET_DETAIL_MAX = 0.4;
 
-// 8x8 pixel silhouettes for each hull, used by icon() in ui.js.
-const SHAPES = [
-  ['...##...', '...##...', '..####..', '..####..', '.######.', '.######.', '..#..#..', '........'],
-  ['..####..', '.######.', '########', '########', '########', '.######.', '..#..#..', '........'],
-  ['...##...', '..####..', '.######.', '########', '########', '########', '##.##.##', '#......#'],
-  ['..####..', '.######.', '########', '########', '########', '########', '.######.', '..####..'],
-  ['..####..', '.######.', '########', '########', '########', '########', '########', '##.##.##'],
-  ['.######.', '########', '########', '########', '########', '########', '########', '###..###'],
-];
-
 // Stealth and jamming tuning (see detFleet in state.js).
 const CLOAK_BASE = 0.3; // stealth per cloak strength at Electronic warfare level 0...
 const CLOAK_PER_TECH = 0.04; // ...plus this much per level
@@ -289,4 +279,15 @@ const NAMEP = ['You', 'Crimson League', 'Amber Pact', 'Violet Concord', 'Verdant
 const MAX_RIVALS = 4; // computer rivals a game can have (NAMEP and COL have one entry each)
 const DEFAULT_RIVALS = 2;
 // Galaxy shapes for the setup screen (see galaxyPoint in state.js).
-const GAL
+const GALAXY_SHAPES = [
+  ['spiral', 'Spiral', 'Two spiral arms around a bright core'],
+  ['ring', 'Ring', 'A wide ring of stars around an empty middle'],
+  ['clusters', 'Clusters', 'Separate star clusters with gaps between them'],
+  ['elliptical', 'Elliptical', 'A dense oval swarm, thickest in the middle'],
+];
+// Ways to win (eliminating every rival always wins too). share = share of worlds to hold;
+// year = the score victory's deadline (the highest score in January of that year wins).
+const VICTORY = [
+  { k: 'half', n: 'Hold half the worlds', share: 1 / 2 },
+  { k: 'third', n: 'Hold a third of the worlds', share: 1 / 3 },
+  { k: 'twothirds', n: 'Hold two thirds of the worlds', share

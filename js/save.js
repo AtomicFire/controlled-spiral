@@ -43,6 +43,8 @@ function loadGame(name) {
   GAL = data.GAL;
   G = data.G;
   G.cfg = { rivals: G.P.length - 1, shape: 'spiral', win: 'half', ...G.cfg }; // older saves
+  // Older saves have no ship styles: you get the default, each rival the next one along.
+  G.P.forEach((P, o) => (P.style = P.style || SHIP_STYLES[o % SHIP_STYLES.length][0]));
   setVictory(G.cfg.win);
   // Races are shared data: point each player back at the current definition of its race.
   G.P.forEach(P => {
@@ -78,7 +80,4 @@ function saveList() {
         const asking = SAVE_UI.del == s.name;
         const buttons = asking
           ? `<span class=bd>Delete for good?</span> <button data-a=delyes data-v="${n}" class=on>Yes, delete</button><button data-a=delno data-v="${n}">Keep</button>`
-          : `<button data-a=load data-v="${n}">Load</button><button data-a=delsave data-v="${n}">Delete</button>`;
-        return (
-          `<div class=row><span><b>${n}</b> <span class=mu>${dateText(s.turn)}, ${esc(s.race)}, ${s.worlds} worlds, ` +
-          `${new 
+          : `<button data-a=load data-v="${n}">Load</button><button data-a=delsave data-v="
