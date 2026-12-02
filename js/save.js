@@ -43,6 +43,7 @@ function loadGame(name) {
   GAL = data.GAL;
   G = data.G;
   G.cfg = { rivals: G.P.length - 1, shape: 'spiral', win: 'half', ...G.cfg }; // older saves
+  G.empire = G.empire || DEFAULT_EMPIRE; // (older saves have no empire name)
   // Older saves have no ship styles: you get the default, each rival the next one along.
   G.P.forEach((P, o) => (P.style = P.style || SHIP_STYLES[o % SHIP_STYLES.length][0]));
   setVictory(G.cfg.win);

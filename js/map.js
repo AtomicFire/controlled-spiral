@@ -769,6 +769,36 @@ function draw() {
   const bx = tools ? tools.left - r.left + 1 : v.x + v.w / 2 - ly * sc - 8;
   const by = tools ? tools.bottom - r.top + 22 : v.y + v.h / 2 - 6;
   extraBoxes.push([bx - 2, by - 18, bx + Math.max(ly * sc, 50) + 2, by + 3]);
+  // Empire names in space, zoomed out: each empire's name (yours, and rivals' as far as you know
+  // their worlds) just outside its territory, on the side facing open space (away from the
+  // galaxy's middle), in its colour. World names keep clear of them.
+  if (L.terr && (G.z || 1) < LABEL_ZOOM_OWNED) {
+    x.font = '600 12px sans-serif';
+    G.P.forEach((P, o) => {
+      const worlds = G.pl.filter(p => (o == 0 ? p.o == 0 : p.k && p.k.o == o));
+      if (!worlds.length) return;
+      const cx = worlds.reduce((a, p) => a + p.x, 0) / worlds.length;
+      const cy = worlds.reduce((a, p) => a + p.y, 0) / worlds.length;
+      let dx = cx - GW / 2;
+      let dy = cy - GH / 2;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+      // Out past the empire's farthest world in that direction, plus a margin.
+      const reach = Math.max(...worlds.map(p => (p.x - cx) * dx + (p.y - cy) * dy));
+      const gx = cx + dx * (reach + 70);
+      const gy = cy + dy * (reach + 70);
+      const text = (o == 0 ? G.empire || DEFAULT_EMPIRE : NAMEP[o]).toUpperCase().split('').join('\u200a');
+      const w = x.measureText(text).width;
+      const px = Math.max(v.x - v.w / 2 + 6, Math.min(v.x + v.w / 2 - w - 6, X(gx) - w / 2));
+      const py = Math.max(v.y - v.h / 2 + 30, Math.min(v.y + v.h / 2 - 8, Y(gy)));
+      x.globalAlpha = 0.6;
+      x.fillStyle = mc(COL[o]);
+      x.fillText(text, px, py);
+      x.globalAlpha = 1;
+      extraBoxes.push([px - 2, py - 12, px + w + 2, py + 3]);
+    });
+  }
   placeLabels(x, labels, pr, groups, extraBoxes);
 
   x.strokeStyle = mc('--mu');
