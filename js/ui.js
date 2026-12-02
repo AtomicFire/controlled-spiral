@@ -121,6 +121,7 @@ function worldTag(p) {
   const tags = [];
   if (p.id == G.home) tags.push('<span class=r0>Homeworld</span>');
   if (p.id == biggestWorld()) tags.push('Largest world');
+  if (p.id == G.rally) tags.push('<span title="New warships built elsewhere gather here">Rally point</span>');
   return tags.length ? ` <span class=mu style="font-size:14px">(${tags.join(', ')})</span>` : '';
 }
 
@@ -1203,6 +1204,17 @@ document.addEventListener('click', e => {
     G.dr = { h: d.h, s: [...d.s], edit: +v };
     G.sub.design = 'new';
   } else if (a == 'nextq') nextEmptyQueue();
+  else if (a == 'rally') {
+    // Rally point: your new warships built elsewhere head here (one world at a time).
+    G.rally = G.rally == +v ? null : +v;
+    G.notice = G.rally != null ? `New warships will gather at ${G.pl[G.rally].n}.` : 'Rally point cleared.';
+  } else if (a == 'sendhere') {
+    const f = G.fl.find(x => x.id == +b.dataset.i);
+    if (f) {
+      sendFleet(f, G.pl[+v]);
+      pickFleet(f.id);
+    }
+  }
   else if (a == 'esort') {
     // Empire list sorting: a new key starts in its default direction; the same key reverses.
     G.esort = G.esort || {};

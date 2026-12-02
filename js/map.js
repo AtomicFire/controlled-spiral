@@ -673,6 +673,26 @@ function draw() {
   G.bat
     .filter(b => b.t == G.turn && b.planet == null)
     .forEach(b => extraBoxes.push([X(b.x) - 11, Y(b.y) - 11, X(b.x) + 11, Y(b.y) + 11]));
+  // Your rally point: a small flag beside the world.
+  const rp = G.rally != null && G.pl[G.rally];
+  if (rp && rp.o == 0) {
+    const fx = X(rp.x) - pr - 5;
+    const fy = Y(rp.y) - pr - 3;
+    x.globalAlpha = 1;
+    x.strokeStyle = mc('--p0');
+    x.fillStyle = mc('--p0');
+    x.lineWidth = 1.2;
+    x.beginPath();
+    x.moveTo(fx, fy + 8);
+    x.lineTo(fx, fy - 4);
+    x.stroke();
+    x.beginPath();
+    x.moveTo(fx, fy - 4);
+    x.lineTo(fx - 6, fy - 1.5);
+    x.lineTo(fx, fy + 1);
+    x.fill();
+  }
+
   // Scale bar, just under the map controls (or, when they're hidden on phones, in the
   // bottom-right corner of the map area). Its length is picked so the bar stays between about
   // 40 and 110 pixels whatever the zoom. World names keep clear of it.

@@ -157,10 +157,13 @@ function endTurn() {
           else if (it.t == 'def') p.def = (p.def || 0) + 1;
           else if (it.t == 'scan') p.sc = it.lv;
           else {
-            // Colony ships always form their own fleet.
+            // Colony ships always form their own fleet. Your new warships head for your rally
+            // point, if you've set one (see G.rally), in a fleet of their own.
             p.pop -= colonists;
-            const nf = addFleet(o, p.id, { [it.d]: 1 }, colonists > 0);
-            if (o == 0) evt('built', it.l + ' completed at ' + p.n + ' (in ' + fname(nf) + ').', p.id, nf.id);
+            const rally = o == 0 && G.rally != null && G.rally != p.id && G.pl[G.rally].o == 0 && !colonists && ds(P, P.ds[it.d]).atk > 0;
+            const nf = addFleet(o, p.id, { [it.d]: 1 }, colonists > 0 || rally);
+            if (rally) Object.assign(nf, { dest: G.rally, rallying: true });
+            if (o == 0) evt('built', it.l + ' completed at ' + p.n + ' (in ' + fname(nf) + ')' + (rally ? `, heading for the rally point at ${G.pl[G.rally].n}` : '') + '.', p.id, nf.id);
           }
           if (o == 0 && it.t != 'ship') log(p.n + ' built: ' + it.l);
         }
@@ -297,6 +300,15 @@ function endTurn() {
       else if (!enemy) evt('colony', name + ' founded a colony at ' + p.n + '.', p.id);
     });
   G.pl.forEach(abandonIfEmpty);
+
+  // New warships that reached the rally point join the fleet waiting there (if there is one).
+  G.fl
+    .filter(f => f.o == 0 && f.rallying && !moving(f))
+    .forEach(f => {
+      f.rallying = false;
+      const host = f.at != null && G.fl.find(g => g != f && g.o == 0 && g.at == f.at && !moving(g) && !g.scrap && !g.ic && !g.rallying);
+      if (host) mergeFleets(host, f);
+    });
 
   scan();
   G.P.forEach((P, o) => P.ai && aiScan(o));

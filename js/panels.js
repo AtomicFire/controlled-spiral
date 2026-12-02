@@ -412,11 +412,20 @@ function showMenu(cx, cy, p) {
     document.body.appendChild(m);
   }
   const item = (a, l, key) => `<div data-a=${a} data-v=${p.id}>${l}${key ? `<kbd>${key}</kbd>` : ''}</div>`;
+  // Send one of your idle fleets here (the nearest few, with travel time).
+  const send = idleFleets()
+    .filter(f => f.at != p.id)
+    .sort((a, b) => dist(a, p) - dist(b, p))
+    .slice(0, 4)
+    .map(f => `<div data-a=sendhere data-v=${p.id} data-i=${f.id}>Send ${esc(fname(f))} <span class=mu>${Math.ceil(dist(f, p) / fs(f).spd)}mo</span></div>`)
+    .join('');
   m.innerHTML =
-    `<div class=mu style="padding:4px 12px;font-size:12px">${p.n}</div>` +
+    `<div class=mu style="padding:4px 12px;font-size:12px">${p.n}${G.rally == p.id ? ' \u00b7 rally point' : ''}</div>` +
     item('wsel', 'Select') +
     (p.o == 0 ? item('wprod', 'Production', 'P') : '') +
-    item('wcentre', 'Centre map', 'F');
+    item('wcentre', 'Centre map', 'F') +
+    (p.o == 0 ? (G.rally == p.id ? item('rally', 'Clear rally point') : item('rally', 'Set as rally point')) : '') +
+    (send ? '<div class=cm-sep></div>' + send : '');
   m.style.display = 'block';
   m.style.left = Math.min(innerWidth - m.offsetWidth - 6, cx) + 'px';
   m.style.top = Math.min(innerHeight - m.offsetHeight - 6, cy) + 'px';

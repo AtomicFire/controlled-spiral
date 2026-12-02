@@ -1270,3 +1270,8 @@ kbd {
   padding: 2px 7px;
   font-size: 12px;
 }
+#cmenu .cm-sep {
+  border-top: 1px solid var(--ln);
+  margin: 3px 0;
+  padding: 0;
+}
