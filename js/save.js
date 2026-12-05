@@ -50,6 +50,9 @@ function loadGame(name) {
   // Races are shared data: point each player back at the current definition of its race.
   G.P.forEach(P => {
     P.r = RACES.find(r => r.n == P.r.n) || P.r;
+    // Older saves had a focus field instead of a goal tech: aim for that field's next tech.
+    if (!P.goal) P.goal = techId(P.fld || 'w', P.t[P.fld || 'w'] + 1);
+    delete P.fld;
   });
   Object.assign(G, { arm: false, hover: null, bview: null, menu: false, nc: 0 });
   $('#ov').style.display = 'none';

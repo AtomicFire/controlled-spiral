@@ -156,9 +156,12 @@ function aiPlay(o) {
   const known = p => K[p.id];
   const targeted = p => G.fl.some(g => g.o == o && g.dest == p.id);
 
-  // Pick a new research field every 10 turns (often Logistics when fuel keeps its scouts and
-  // colony ships at home); refresh warship designs every 8.
-  if (G.turn % 10 == 1) P.fld = P.stalled && P.t.l < 6 && R() < 0.5 ? 'l' : 'wpaescl'[rr(0, 7)];
+  // Pick a new research goal every 10 turns, a few techs along a field (often Logistics when
+  // fuel keeps its scouts and colony ships at home); refresh warship designs every 8.
+  if (G.turn % 10 == 1) {
+    const k = P.stalled && P.t.l < 6 && R() < 0.5 ? 'l' : 'wpaescl'[rr(0, 7)];
+    P.goal = techId(k, P.t[k] + rr(2, 5));
+  }
   if (G.turn % 8 == 0) aiDesign(o);
 
   // New warship designs as Electronic warfare tech allows: jamming frigates, then cloaked raiders.

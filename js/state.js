@@ -126,10 +126,55 @@ const res = p => Math.floor((baseGoods(p) + refine(p).goods) * (p.o > 0 && G.P[p
 const mined = p => p.c.map(c => (workingMines(p) * c * G.P[p.o].r.mine) / 100);
 
 // How player P's research is split between fields: focus% to the focus field, the rest equally.
+// ---------- Research tree (see TECHS) ----------
+// A tech is named by field and level, e.g. 'w3'. Level i of field k needs level i-1 of k, plus
+// any "pre" levels in other fields. Past TECH_ROW come refinements, which need nothing else.
+const techId = (k, i) => k + i;
+const techOf = id => ({ k: id[0], i: +id.slice(1) });
+const techPre = (k, i) => (i <= TECH_ROW && TECHS[k][i - 1][1]) || {};
+const techName = (k, i) => (i <= TECH_ROW ? TECHS[k][i - 1][0] : `${FLD[k]} refinement ${i - TECH_ROW}`);
+// Field k's next tech can be researched now (its other-field needs are met).
+const techOpen = (P, k) => Object.entries(techPre(k, P.t[k] + 1)).every(([f, l]) => P.t[f] >= l);
+// The field whose next tech is the first step towards tech (k, i), or null if it's done.
+function techStep(P, k, i) {
+  if (P.t[k] >= i) return null;
+  const j = P.t[k] + 1;
+  for (const [f, l] of Object.entries(techPre(k, j))) {
+    if (P.t[f] < l) return techStep(P, f, l);
+  }
+  return k;
+}
+// Every tech not yet researched on the way to tech (k, i), including it, as ids.
+function techPath(P, k, i, out = new Set()) {
+  for (let j = P.t[k] + 1; j <= i; j++) {
+    if (out.has(techId(k, j))) continue;
+    out.add(techId(k, j));
+    for (const [f, l] of Object.entries(techPre(k, j))) techPath(P, f, l, out);
+  }
+  return out;
+}
+// Player P's research goal (moved on to the next tech of its field once reached).
+function researchGoal(P) {
+  let g = techOf(P.goal || 'w1');
+  if (P.t[g.k] >= g.i) P.goal = techId(g.k, P.t[g.k] + 1);
+  return techOf(P.goal);
+}
+// The field getting the focus share: the next step towards the goal.
+const focusField = P => {
+  const g = researchGoal(P);
+  return techStep(P, g.k, g.i) || g.k;
+};
+// Share of research for each field: the focus step gets P.focus %, and the rest is shared
+// equally by every other field whose next tech is open. Fields waiting on another field get none.
 function researchShare(P) {
   const ks = Object.keys(FLD);
+  const fk = focusField(P);
   const f = (P.focus != null ? P.focus : FOCUS_DEFAULT) / 100;
-  return Object.fromEntries(ks.map(k => [k, k == P.fld ? f : (1 - f) / (ks.length - 1)]));
+  const others = ks.filter(k => k != fk && techOpen(P, k));
+  const share = Object.fromEntries(ks.map(k => [k, 0]));
+  share[fk] = others.length ? f : 1;
+  others.forEach(k => (share[k] = (1 - f) / others.length));
+  return share;
 }
 
 // Centre of fleet f's auto-intercept range: the fleet itself ('fleet' mode) or its post ('area').
@@ -741,7 +786,7 @@ function newGame(ri, speed, name, opts = {}) {
     t: { w: 0, p: 0, a: 0, e: 0, s: 0, c: 0, l: 0, ...RACES[r].t0 }, // tech levels
     rp: { w: 0, p: 0, a: 0, e: 0, s: 0, c: 0, l: 0 }, // research points banked in each field
     pct: 15, // % of resources spent on research
-    fld: 'w', // focus research field
+    goal: 'p2', // research goal tech (see researchGoal)
     focus: FOCUS_DEFAULT, // % of research going to the focus field
     war: [2, 3], // design indexes the AI builds as warships
     know: {}, // AI only: what it has seen of each planet, by id ({o, h, t})

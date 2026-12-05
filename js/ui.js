@@ -440,8 +440,8 @@ function designNew() {
 
 // ---------- Research tab ----------
 
-// Research points per turn for player P at its current share, and each field's progress text
-// (share, points, turns to the next level). Recomputed live as the sliders move.
+// Research points per turn for player P at its current share, and each field's share and
+// progress text. Recomputed live as the sliders move.
 function researchStats(P, o = 0) {
   const perTurn = G.pl.filter(p => p.o == o).reduce((a, p) => a + Math.floor((res(p) * P.pct) / 100), 0) * pace('research');
   const share = researchShare(P);
@@ -449,54 +449,159 @@ function researchStats(P, o = 0) {
   for (const f in FLD) {
     const pts = perTurn * share[f];
     const t = pts ? Math.ceil((rc(P.t[f]) - P.rp[f]) / pts) : null;
-    rows[f] = `${R0(share[f] * 100)}% \u00b7 ${Math.floor(P.rp[f])} / ${rc(P.t[f])}${t != null ? ` \u00b7 ~${turnsText(t)}` : ' \u00b7 no progress'}`;
+    rows[f] = `${R0(share[f] * 100)}%${t != null ? ` · ${turnsText(t)}` : ''}`;
   }
-  return { perTurn, rows };
+  return { perTurn, share, rows };
 }
 
-// Update the Research tab's numbers in place (so dragging a slider isn't interrupted).
+// Months until P reaches its goal at perTurn points a month (worked out by stepping the
+// research forward), or null if that's more than 50 years away.
+function researchETA(P, perTurn) {
+  const g = researchGoal(P);
+  if (!perTurn) return null;
+  const Q = { t: { ...P.t }, rp: { ...P.rp }, goal: P.goal, focus: P.focus };
+  for (let m = 1; m <= 600; m++) {
+    const share = researchShare(Q);
+    for (const k in FLD) {
+      Q.rp[k] += perTurn * share[k];
+      if (Q.rp[k] >= rc(Q.t[k])) {
+        Q.rp[k] -= rc(Q.t[k]);
+        Q.t[k]++;
+      }
+    }
+    if (Q.t[g.k] >= g.i) return m;
+  }
+  return null;
+}
+
+const etaText = (P, perTurn) => {
+  const m = researchETA(P, perTurn);
+  return m == null ? 'over 50 years at this rate' : 'about ' + turnsText(m);
+};
+
+// Update the Research screen's numbers in place (so dragging a slider isn't interrupted).
 function updateResearch() {
-  const st = researchStats(G.P[0]);
+  const P = G.P[0];
+  const st = researchStats(P);
   const pt = $('#rpt');
   if (pt) pt.textContent = `(${st.perTurn.toFixed(1)} points per month)`;
+  const et = $('#reta');
+  if (et) et.textContent = etaText(P, st.perTurn);
   for (const f in st.rows) {
     const el = $('#rs-' + f);
     if (el) el.textContent = st.rows[f];
   }
 }
 
+// One tech's state for player P: done, step (getting the focus share), open (getting a
+// share of the rest), wait (next in its field, but needs another field first) or later.
+function techState(P, k, i, fk) {
+  if (P.t[k] >= i) return 'done';
+  if (i > P.t[k] + 1) return 'later';
+  if (k == fk) return 'step';
+  return techOpen(P, k) ? 'open' : 'wait';
+}
+
+// Tooltip text for tech (k, i).
+function techTip(P, k, i, st, share) {
+  const L = [`${techName(k, i)}`, `${FLD[k]} level ${i}: ${FLD_BONUS[k]}`];
+  const u = i <= TECH_ROW ? unlocksAt(k, i) : [];
+  if (u.length) L.push('Unlocks: ' + u.join(', '));
+  const pre = Object.entries(techPre(k, i));
+  if (pre.length) L.push('Also needs: ' + pre.map(([f, l]) => `${techName(f, l)} (${FLD[f]} ${l})`).join(', '));
+  if (st == 'done') L.push('Researched.');
+  else if (st == 'step' || st == 'open') L.push(`${Math.floor(P.rp[k])} of ${rc(P.t[k])} points; getting ${R0(share[k] * 100)}% of research.`);
+  else L.push(`Costs ${rc(i - 1)} points.`);
+  if (st != 'done') L.push(techId(k, i) == P.goal ? 'This is your research goal.' : 'Click to make this your research goal.');
+  return L.join('\n');
+}
+
 function pRes() {
   const P = G.P[0];
   const st = researchStats(P);
-  const k = P.fld;
-  const lv = P.t[k];
+  const g = researchGoal(P);
+  const fk = focusField(P);
+  const path = techPath(P, g.k, g.i);
 
   let s =
-    `<h3>Research</h3><p>Share of goods spent on research: <b id=pv>${P.pct}%</b> <span class=mu id=rpt>(${st.perTurn.toFixed(1)} points per month)</span></p>` +
-    `<input type=range id=rng min=0 max=60 value=${P.pct} style="width:100%">` +
-    `<p>Focus: <b id=fov>${P.focus}%</b> of research goes to the focus field; the rest is shared equally by the others.</p>` +
-    `<input type=range id=foc min=20 max=100 step=5 value=${P.focus} style="width:100%">` +
-    '<p class=mu>Pick the focus field. Each field keeps its own progress.</p>' +
-    Object.keys(FLD)
-      .map(
-        f =>
-          `<div class=row><span><button data-a=fld data-v=${f} class="${k == f ? 'on' : ''}">${FLD[f]} L${P.t[f]}</button></span>` +
-          `<span class=mu id=rs-${f}>${st.rows[f]}</span></div>`
-      )
-      .join('');
+    '<div class=rs-top><div>' +
+    `<p>Share of goods spent on research: <b id=pv>${P.pct}%</b> <span class=mu id=rpt>(${st.perTurn.toFixed(1)} points per month)</span></p>` +
+    `<input type=range id=rng min=0 max=60 value=${P.pct}>` +
+    '</div><div>' +
+    `<p>Focus: <b id=fov>${P.focus}%</b> goes to the next step towards your goal; the rest is shared equally by the other open techs.</p>` +
+    `<input type=range id=foc min=20 max=100 step=5 value=${P.focus}>` +
+    '</div></div>';
 
-  // Details of the focus field.
-  s += `<h3>${FLD[k]}: level ${lv}</h3><p>${FLD_INFO[k]}</p>`;
-  const next = unlocksAt(k, lv + 1);
-  s += `<p>Level ${lv + 1} unlocks: ${next.length ? '<b class=r0>' + next.join(', ') + '</b>' : '<span class=mu>no new items (stats improve)</span>'}</p>`;
-  const later = [];
-  for (let l = lv + 2; l <= lv + 6; l++) {
-    const u = unlocksAt(k, l);
-    if (u.length) later.push(`L${l}: ${u.join(', ')}`);
+  // Goal line, and the techs still needed on the way to it.
+  const order = [...path].map(techOf).sort((x, y) => x.i - y.i || 'wpaescl'.indexOf(x.k) - 'wpaescl'.indexOf(y.k));
+  s +=
+    `<p class=rs-goal>Goal: <b class=r0>${techName(g.k, g.i)}</b> <span class=mu>(${FLD[g.k]} ${g.i})</span> · now researching <b>${techName(fk, P.t[fk] + 1)}</b> · reached in <span id=reta>${etaText(P, st.perTurn)}</span>` +
+    (order.length > 1 ? `<br><span class=mu>On the way: ${order.map(x => techName(x.k, x.i)).join(' → ')}</span>` : '') +
+    '</p>';
+
+  // The tree: a row per field, TECH_ROW techs and then refinements.
+  s += '<div class=ttree><svg id=tlines></svg>';
+  s += '<div class=th></div>' + Array.from({ length: TECH_ROW }, (_, i) => `<div class=th>${i + 1}</div>`).join('') + '<div class=th title="Refinements: after the last tech, each field keeps improving">+</div>';
+  for (const k in FLD) {
+    s += `<div class=tfield title="${esc(FLD[k] + '\n' + FLD_INFO[k])}"><b>${FLD[k]}</b><span class=mu>L${P.t[k]} · <span id=rs-${k}>${st.rows[k]}</span></span></div>`;
+    for (let i = 1; i <= TECH_ROW + 1; i++) {
+      // The last column is the field's next refinement (or the first one, still to come).
+      const ii = i <= TECH_ROW ? i : Math.max(P.t[k], TECH_ROW) + 1;
+      const stt = techState(P, k, ii, fk);
+      const id = techId(k, ii);
+      const cls = ['tnode', stt, id == P.goal ? 'goal' : '', path.has(id) ? 'path' : ''].join(' ');
+      const prog = stt == 'step' || stt == 'open' ? `<i style="width:${Math.min(100, (100 * P.rp[k]) / rc(P.t[k]))}%"></i>` : '';
+      const label = i <= TECH_ROW ? techName(k, ii) : P.t[k] >= TECH_ROW ? `Refinement ${ii - TECH_ROW}` : 'Refinements';
+      s += `<div class="${cls}" data-v=${id} ${stt != 'done' ? 'data-a=goal' : ''} title="${esc(techTip(P, k, ii, stt, st.share))}">${id == P.goal ? '<em>★</em>' : ''}<span>${label}</span>${prog}</div>`;
+    }
   }
-  if (later.length) s += `<p class=mu>Later: ${later.join('; ')}.</p>`;
+  s += '</div>';
+  s +=
+    '<p class=mu>Click any tech to make it your goal; techs it needs from other fields are researched first. ' +
+    'Bright outline: getting research now. Lines show what a tech needs from other fields (hover a tech to see its own).</p>';
   return s;
 }
+
+// Lines from each tech to the techs it needs in other fields: always for techs on the way to
+// the goal, and for the tech under the mouse.
+let techHover = null;
+function drawTechLines() {
+  const svg = $('#tlines');
+  if (!svg) return;
+  const tree = svg.parentNode;
+  const P = G.P[0];
+  const g = researchGoal(P);
+  const path = techPath(P, g.k, g.i);
+  const node = id => tree.querySelector(`.tnode[data-v="${id}"]`);
+  svg.setAttribute('width', tree.scrollWidth);
+  svg.setAttribute('height', tree.scrollHeight);
+  const lines = [];
+  const add = (id, cls) => {
+    const { k, i } = techOf(id);
+    const to = node(id);
+    if (!to) return;
+    for (const [f, l] of Object.entries(techPre(k, i))) {
+      const from = node(techId(f, l));
+      if (!from) continue;
+      const x1 = from.offsetLeft + from.offsetWidth;
+      const y1 = from.offsetTop + from.offsetHeight / 2;
+      const x2 = to.offsetLeft;
+      const y2 = to.offsetTop + to.offsetHeight / 2;
+      const dx = Math.max(14, (x2 - x1) / 2);
+      lines.push(`<path class="${cls}${P.t[f] >= l ? ' met' : ''}" d="M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}"/>`);
+    }
+  };
+  path.forEach(id => add(id, 'lp'));
+  if (techHover) add(techHover, 'lh');
+  svg.innerHTML = lines.join('');
+}
+document.addEventListener('mouseover', e => {
+  const n = e.target.closest && e.target.closest('.tnode');
+  const id = n ? n.dataset.v : null;
+  if (id == techHover) return;
+  techHover = id;
+  drawTechLines();
+});
 
 // ---------- Empire tab: Worlds, Rivals, Technology ----------
 
@@ -958,6 +1063,8 @@ function renderNow() {
   $('#right').innerHTML = rightPanel();
   const o = rightOwner();
   $('#right').dataset.owner = o == null ? '' : o; // colour-codes the panel: yours, rival, unclaimed
+  $('#right').classList.toggle('wide', G.drawer == 'res'); // the research tree needs room
+  drawTechLines();
   updateStatus();
   if ($('.ol-lists')) $('.ol-lists').scrollTop = lScroll;
   if ($('#rbody')) $('#rbody').scrollTop = key == G.rkey && !G.scrollTop ? rScroll : 0;
@@ -1300,7 +1407,7 @@ document.addEventListener('click', e => {
       f.tgt = null;
     } else if (v == 'fleet') f.ic = { mode: 'fleet', r };
     else f.ic = { mode: 'area', r, x: f.x, y: f.y, pid: f.at != null && !moving(f) ? f.at : null };
-  } else if (a == 'fld') P.fld = v;
+  } else if (a == 'goal') P.goal = v;
   else if (a == 'dsel') G.dsel = G.dsel == +v ? null : +v;
   else if (a == 'arch') P.ds[+v].arch = true;
   else if (a == 'unarch') P.ds[+v].arch = false;

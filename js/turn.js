@@ -218,8 +218,8 @@ function endTurn() {
       evt('warn', `Waiting for command points (${cpUsed(0)} of ${cpCap(0)} used): ${cpWaiting.join(', ')}. These are paid for and will launch when there's room; research Logistics, colonise more worlds or scrap ships.`);
     }
 
-    // Research: most goes to the focus field, the rest is shared by the others. Report what
-    // each breakthrough unlocks.
+    // Research: most goes to the next step towards the goal, the rest is shared by the other
+    // open techs (see researchShare). Report what each breakthrough unlocks.
     const share = researchShare(P);
     for (const k in FLD) {
       P.rp[k] = (P.rp[k] || 0) + tot * pace('research') * share[k];
@@ -232,7 +232,7 @@ function endTurn() {
         before.push(...fresh);
         evt(
           'research',
-          `<b>${FLD[k]} research reached level ${P.t[k]}.</b>` + (fresh.length ? ` <b class=r0>New: ${fresh.join(', ')}.</b>` : '')
+          `<b>Researched ${techName(k, P.t[k])}</b> (${FLD[k]} level ${P.t[k]}).` + (P.goal == techId(k, P.t[k]) ? ' Research goal reached.' : '') + (fresh.length ? ` <b class=r0>New: ${fresh.join(', ')}.</b>` : '')
         );
       }
     }

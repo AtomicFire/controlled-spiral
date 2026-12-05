@@ -804,34 +804,66 @@ function draw() {
   const by = tools ? tools.bottom - r.top + 22 : v.y + v.h / 2 - 6;
   extraBoxes.push([bx - 2, by - 18, bx + Math.max(ly * sc, 50) + 2, by + 3]);
   // Empire names in space, zoomed out: each empire's name (yours, and rivals' as far as you know
-  // their worlds) just outside its territory, on the side facing open space (away from the
-  // galaxy's middle), in its colour. World names keep clear of them.
+  // their worlds) just outside its border on the side facing away from the galaxy's middle,
+  // turned to run along that edge (at right angles to the line from the middle). Names stay put:
+  // one that would overlap a name already drawn (yours first, then bigger empires) is left out,
+  // and one off the screen just isn't seen. World names keep clear of them.
   if (L.terr && (G.z || 1) < LABEL_ZOOM_OWNED) {
-    x.font = '600 12px sans-serif';
-    G.P.forEach((P, o) => {
-      const worlds = G.pl.filter(p => (o == 0 ? p.o == 0 : p.k && p.k.o == o));
-      if (!worlds.length) return;
+    // Smaller when zoomed out: 8px at the whole-galaxy view, growing to 13px.
+    const H = Math.round(Math.max(8, Math.min(13, 5 + 3 * (G.z || 1))));
+    x.font = `600 ${H}px sans-serif`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const T = territory();
+    const C = TERR_CELL;
+    const inside = (o, gx, gy) => {
+      const t = T.owners[o];
+      const i = Math.round((gx + TERR_PAD) / C);
+      const j = Math.round((gy + TERR_PAD) / C);
+      return !!t && i >= 0 && j >= 0 && i < T.nx && j < T.ny && t.depth[j * T.nx + i] > 0;
+    };
+    const PAD = 8; // pixels between the border and the name
+    const drawn = []; // sample points along each drawn name, to test for overlaps
+    const empires = G.P.map((P, o) => ({ o, worlds: G.pl.filter(p => (o == 0 ? p.o == 0 : p.k && p.k.o == o)) }))
+      .filter(e => e.worlds.length)
+      .sort((a, b) => (a.o == 0 ? -1 : b.o == 0 ? 1 : b.worlds.length - a.worlds.length));
+    for (const { o, worlds } of empires) {
       const cx = worlds.reduce((a, p) => a + p.x, 0) / worlds.length;
       const cy = worlds.reduce((a, p) => a + p.y, 0) / worlds.length;
-      let dx = cx - GW / 2;
-      let dy = cy - GH / 2;
-      const len = Math.hypot(dx, dy) || 1;
-      dx /= len;
-      dy /= len;
-      // Out past the empire's farthest world in that direction, plus a margin.
-      const reach = Math.max(...worlds.map(p => (p.x - cx) * dx + (p.y - cy) * dy));
-      const gx = cx + dx * (reach + 70);
-      const gy = cy + dy * (reach + 70);
+      const ang = Math.atan2(cy - GH / 2, cx - GW / 2);
+      const dx = Math.cos(ang);
+      const dy = Math.sin(ang);
+      // The border straight out from the middle: the farthest point still inside the empire.
+      const far = Math.max(...worlds.map(p => Math.hypot(p.x - cx, p.y - cy))) + TERR_REACH;
+      let edge = 0;
+      for (let d = 0; d <= far; d += C / 2) if (inside(o, cx + dx * d, cy + dy * d)) edge = d;
+      const mx = X(cx + dx * edge) + dx * (PAD + H / 2);
+      const my = Y(cy + dy * edge) + dy * (PAD + H / 2);
+      // Along the edge, turned whichever way keeps the text the right way up.
+      let rot = ang + Math.PI / 2;
+      if (Math.cos(rot) < 0) rot += Math.PI;
       const text = (o == 0 ? G.empire || DEFAULT_EMPIRE : NAMEP[o]).toUpperCase().split('').join('\u200a');
       const w = x.measureText(text).width;
-      const px = Math.max(v.x - v.w / 2 + 6, Math.min(v.x + v.w / 2 - w - 6, X(gx) - w / 2));
-      const py = Math.max(v.y - v.h / 2 + 30, Math.min(v.y + v.h / 2 - 8, Y(gy)));
-      x.globalAlpha = 0.6;
+      const ux = Math.cos(rot);
+      const uy = Math.sin(rot);
+      const pts = [];
+      for (let t = -w / 2; t <= w / 2; t += H / 2) pts.push([mx + ux * t, my + uy * t]);
+      if (drawn.some(q => q.some(([a, b]) => pts.some(([c, d]) => Math.hypot(a - c, b - d) < H + 2)))) continue;
+      drawn.push(pts);
+      x.save();
+      x.translate(mx, my);
+      x.rotate(rot);
+      x.globalAlpha = 0.38; // faint, so it doesn't compete with the map
       x.fillStyle = mc(COL[o]);
-      x.fillText(text, px, py);
-      x.globalAlpha = 1;
-      extraBoxes.push([px - 2, py - 12, px + w + 2, py + 3]);
-    });
+      x.fillText(text, 0, 0);
+      x.restore();
+      // A box around the turned name, for world names to keep clear of.
+      const hx = (Math.abs(ux) * w) / 2 + (Math.abs(uy) * H) / 2;
+      const hy = (Math.abs(uy) * w) / 2 + (Math.abs(ux) * H) / 2;
+      extraBoxes.push([mx - hx - 2, my - hy - 2, mx + hx + 2, my + hy + 2]);
+    }
+    x.textAlign = 'left';
+    x.textBaseline = 'alphabetic';
   }
   placeLabels(x, labels, pr, groups, extraBoxes);
 
@@ -916,6 +948,9 @@ function placeLabels(x, labels, pr, groups, extra = []) {
 // traced where the depth crosses zero (marching squares, with interpolation, so they're smooth);
 // the fill is a small image of the depths, scaled up with smoothing, so its edge is soft.
 const TERR_CELL = 8;
+// The grid reaches this far past the galaxy's edges, so worlds near an edge get their whole
+// territory (a whole number of cells, at least TERR_REACH).
+const TERR_PAD = 19 * TERR_CELL;
 // A lone world's territory reaches exactly as far as a Basic planetary scanner detects
 // (SCN[1].r, 70 ly), so the two always line up. A long reach with a matching threshold makes
 // groups of worlds add up to more: two worlds together reach about 100 ly.
@@ -938,8 +973,8 @@ function territory() {
   const worlds = G.pl.map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 })).filter(w => w.o >= 0);
   const key = GW + ':' + worlds.map(w => w.p.id + '.' + w.o).join(',');
   if (TERR.key === key) return TERR;
-  const nx = Math.ceil(GW / TERR_CELL) + 1;
-  const ny = Math.ceil(GH / TERR_CELL) + 1;
+  const nx = Math.ceil((GW + 2 * TERR_PAD) / TERR_CELL) + 1;
+  const ny = Math.ceil((GH + 2 * TERR_PAD) / TERR_CELL) + 1;
   const owners = [...new Set(worlds.map(w => w.o))];
   // Influence of each owner at every grid point.
   const field = {};
@@ -948,12 +983,12 @@ function territory() {
     const f = new Float32Array(nx * ny);
     for (const p of mine) {
       // Only grid points within reach of the world need updating.
-      const i0 = Math.max(0, Math.floor((p.x - TERR_REACH) / TERR_CELL));
-      const i1 = Math.min(nx - 1, Math.ceil((p.x + TERR_REACH) / TERR_CELL));
-      const j0 = Math.max(0, Math.floor((p.y - TERR_REACH) / TERR_CELL));
-      const j1 = Math.min(ny - 1, Math.ceil((p.y + TERR_REACH) / TERR_CELL));
+      const i0 = Math.max(0, Math.floor((p.x + TERR_PAD - TERR_REACH) / TERR_CELL));
+      const i1 = Math.min(nx - 1, Math.ceil((p.x + TERR_PAD + TERR_REACH) / TERR_CELL));
+      const j0 = Math.max(0, Math.floor((p.y + TERR_PAD - TERR_REACH) / TERR_CELL));
+      const j1 = Math.min(ny - 1, Math.ceil((p.y + TERR_PAD + TERR_REACH) / TERR_CELL));
       for (let j = j0; j <= j1; j++) {
-        for (let i = i0; i <= i1; i++) f[j * nx + i] += influence(Math.hypot(p.x - i * TERR_CELL, p.y - j * TERR_CELL));
+        for (let i = i0; i <= i1; i++) f[j * nx + i] += influence(Math.hypot(p.x - (i * TERR_CELL - TERR_PAD), p.y - (j * TERR_CELL - TERR_PAD)));
       }
     }
     field[o] = f;
@@ -965,8 +1000,8 @@ function territory() {
     for (let k = 0; k < depth.length; k++) {
       let rival = 0;
       for (const q of owners) if (q != o) rival = Math.max(rival, field[q][k]);
-      const gx = (k % nx) * TERR_CELL;
-      const gy = Math.floor(k / nx) * TERR_CELL;
+      const gx = (k % nx) * TERR_CELL - TERR_PAD;
+      const gy = Math.floor(k / nx) * TERR_CELL - TERR_PAD;
       const level = TERR_LEVEL * (1 + 0.12 * terrNoise(gx, gy));
       // Inside if strong enough, and stronger than every rival (borders meet where they're equal).
       depth[k] = Math.min(f[k] - level, (f[k] - rival) * 0.5);
@@ -988,7 +1023,7 @@ function contour(v, nx, ny) {
       const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
       const idx = (a > 0 ? 8 : 0) | (b > 0 ? 4 : 0) | (c > 0 ? 2 : 0) | (d > 0 ? 1 : 0);
       if (idx == 0 || idx == 15) continue;
-      const x0 = i * C, y0 = j * C;
+      const x0 = i * C - TERR_PAD, y0 = j * C - TERR_PAD;
       const top = [x0 + lerp(a, b) * C, y0];
       const right = [x0 + C, y0 + lerp(b, c) * C];
       const bottom = [x0 + lerp(d, c) * C, y0 + C];
@@ -1072,8 +1107,8 @@ function drawTerritory(x, r, sc, css) {
     // Stronger than the galaxy's own blue haze behind it, so territory stands out from it.
     x.globalAlpha = o == 0 ? 0.18 : 0.13;
     x.imageSmoothingEnabled = true;
-    // Grid point (i, j) is at galaxy (i, j) x TERR_CELL, the centre of image pixel (i, j).
-    drawVisible(x, t.img, X(-TERR_CELL / 2), Y(-TERR_CELL / 2), T.nx * TERR_CELL * sc, T.ny * TERR_CELL * sc, r.width, r.height);
+    // Grid point (i, j) is at galaxy (i, j) x TERR_CELL - TERR_PAD, the centre of image pixel (i, j).
+    drawVisible(x, t.img, X(-TERR_PAD - TERR_CELL / 2), Y(-TERR_PAD - TERR_CELL / 2), T.nx * TERR_CELL * sc, T.ny * TERR_CELL * sc, r.width, r.height);
     x.globalAlpha = 0.7;
     x.strokeStyle = col;
     x.lineWidth = o == 0 ? 1.6 : 1.3;

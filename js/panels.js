@@ -45,8 +45,9 @@ function outliner() {
   const latest = G.reps[0];
   const alerts = latest ? latest.ev.filter(e => e.k == 'alert' || e.k == 'warn').length : 0;
   const st = researchStats(P);
-  const pts = st.perTurn * researchShare(P)[P.fld];
-  const left = pts ? Math.ceil((rc(P.t[P.fld]) - P.rp[P.fld]) / pts) : null;
+  const fk = focusField(P);
+  const pts = st.perTurn * researchShare(P)[fk];
+  const left = pts ? Math.ceil((rc(P.t[fk]) - P.rp[fk]) / pts) : null;
 
   // Turn controls. The Report button turns red with a count when there are alerts.
   let s =
@@ -60,8 +61,8 @@ function outliner() {
     statIcon('worlds', isFinite(WIN) ? `${own.length}<span class=mu>/${WIN}</span>` : own.length, isFinite(WIN) ? `${own.length} held; ${WIN} wins the game` : `${own.length} held`) +
     statIcon('goods', `<span class=r0>${own.reduce((a, p) => a + res(p), 0)}</span>`, 'all worlds') +
     statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
-    statIcon('res', `${FLD[P.fld].split(' ')[0]} ${P.t[P.fld] + 1}<span class=mu> ${left != null ? left + 'mo' : '–'}</span>`,
-      `focus on ${FLD[P.fld]}, level ${P.t[P.fld] + 1} in ${left != null ? left + ' months' : '–'}`) +
+    statIcon('res', `${FLD[fk].split(' ')[0]} ${P.t[fk] + 1}<span class=mu> ${left != null ? left + 'mo' : '–'}</span>`,
+      `researching ${techName(fk, P.t[fk] + 1)} (${FLD[fk]} ${P.t[fk] + 1}) in ${left != null ? left + ' months' : '–'}; goal ${techName(techOf(P.goal).k, techOf(P.goal).i)}`) +
     statIcon('min', cf([0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0)), 1, Math.floor)) +
     '</div>';
 

@@ -293,6 +293,60 @@ const FLD_INFO = {
   c: 'Cloaks give +4% more stealth per level. Unlocks jammers (1), cloaks (2), blackout jammers (4) and phase cloaks (5).',
 };
 
+// Research tree: each field is a row of TECH_ROW techs, researched in order (tech i of a field is
+// that field's level i, so item requirements like {w: 3} still read as levels). Some techs also
+// need a level in another field ("pre"); a pre always names a lower level than the tech itself,
+// so the tree has no loops. After the last tech, each field goes on with endless refinements.
+const TECH_ROW = 10;
+const TECHS = {
+  w: [
+    ['Guided missiles'], ['Silo engineering', { e: 1 }], ['Mass drivers', { a: 1 }], ['Targeting computers', { s: 2 }],
+    ['Heavy lasers', { e: 3 }], ['Torpedoes', { p: 3 }], ['Graviton lenses', { s: 5 }], ['Plasma cannons', { e: 5 }],
+    ['Nova charges', { a: 7 }], ['Antimatter warheads', { e: 7 }],
+  ],
+  p: [
+    ['Improved thrusters'], ['Ion drives', { e: 1 }], ['Inertial dampers', { a: 2 }], ['Fusion drives', { e: 3 }],
+    ['Hyperspace theory', { s: 3 }], ['Gravity sails', { l: 4 }], ['Warp drives', { e: 5 }], ['Warp field tuning', { s: 5 }],
+    ['Slipstream navigation', { c: 5 }], ['Transwarp', { e: 7 }],
+  ],
+  a: [
+    ['Reinforced hulls'], ['Shield projectors', { e: 1 }], ['Tritanium plate', { e: 2 }], ['Capital ship framing', { p: 3 }],
+    ['Deflector fields', { s: 3 }], ['Neutronium plate', { e: 5 }], ['Superstructures', { l: 5 }], ['Ablative coatings', { w: 6 }],
+    ['Adaptive armor', { c: 6 }], ['Hardened lattices', { e: 8 }],
+  ],
+  e: [
+    ['Automated mining'], ['Orbital freight', { l: 1 }], ['Arcology habitats', { a: 2 }], ['Fusion power', { p: 3 }],
+    ['Nanofabrication', { s: 3 }], ['Terraforming', { l: 4 }], ['Asteroid refineries', { p: 5 }], ['Matter replicators', { s: 6 }],
+    ['Planetary engineering', { a: 7 }], ['Stellar harvesting', { p: 8 }],
+  ],
+  s: [
+    ['Long-range sensors'], ['Signal processing', { e: 1 }], ['Deep-space arrays', { p: 2 }], ['Fleet sensor suites', { c: 2 }],
+    ['Penetrating scanners', { c: 4 }], ['Tachyon detectors', { p: 4 }], ['Hyper-wave scanners', { e: 6 }], ['Gravimetric mapping', { p: 7 }],
+    ['Quantum sensors', { e: 8 }], ['Omniscient grid', { c: 8 }],
+  ],
+  c: [
+    ['Radar jamming'], ['Stealth coatings', { s: 1 }], ['Decoy drones', { p: 2 }], ['Blackout jamming', { s: 3 }],
+    ['Phase cloaking', { a: 4 }], ['Signal spoofing', { s: 5 }], ['ECM saturation', { w: 6 }], ['Ghost hulls', { p: 7 }],
+    ['Sensor shadows', { s: 8 }], ['Total blackout', { e: 8 }],
+  ],
+  l: [
+    ['Fuel tanks'], ['Drive regulators', { p: 1 }], ['Refuelling booms', { p: 2 }], ['Bulk tankage', { a: 3 }],
+    ['Fleet command networks', { s: 4 }], ['Gas skimmers', { p: 5 }], ['Forward depots', { e: 6 }], ['Ramscoops', { p: 7 }],
+    ['Mobile shipyards', { e: 8 }], ['Grand fleet doctrine', { c: 8 }],
+  ],
+};
+
+// What one level of each field does (shown with every tech in the research tree).
+const FLD_BONUS = {
+  w: 'weapon damage +12%',
+  p: 'engine thrust +10%',
+  a: 'armor +12%',
+  e: 'goods output +8%',
+  s: 'scanner range up, enemy stealth down 5%',
+  c: 'cloak stealth +4%',
+  l: `command points +${CP_PER_LEVEL}, fuel use −${FUEL_PER_LEVEL * 100}% (to ${FUEL_TECH_MAX * 100}%)`,
+};
+
 // Fleet scanner modes. Passive scanning sees less far but doesn't give the fleet away;
 // active scanning sees further but makes the fleet easier for enemies to spot.
 const PASSIVE_SCAN = 0.6; // passive range = this x active range

@@ -461,9 +461,12 @@ function introHelp(back) {
     ) +
     sec(
       'Research',
-      '<p>On the Research screen, set the share of your goods spent on research, then pick a <b>focus</b> field and how much of your research it gets; ' +
-        'the rest is shared among the other fields. Each level improves weapons, engines, armor, the economy, scanners, stealth or logistics, ' +
-        'and many levels unlock new ship parts, hulls, scanners and defenses.</p>'
+      '<p>Research is a tree of seven fields (weapons, propulsion, armor, economy, scanners, electronic warfare and logistics), each a row of ten techs researched in order; ' +
+        'after the tenth, a field keeps improving with refinements. Every tech raises its field\u2019s bonus, many unlock new ship parts, hulls, scanners and defenses, ' +
+        'and some also need a tech from another field first (the lines on the tree).</p>' +
+        '<p>On the Research screen, set the share of your goods spent on research, then click any tech to make it your <b>goal</b>. ' +
+        'The <b>focus</b> share goes to the next step on the way to it, other fields\u2019 techs included; the rest is shared equally by every other tech you can research now. ' +
+        'When you reach the goal, the focus moves on to the next tech in that field.</p>'
     ) +
     sec(
       'Ships and fleets',
