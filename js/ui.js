@@ -52,7 +52,7 @@ const statGrid = groups =>
     .filter(([, rows]) => rows.length)
     .map(
       ([title, rows]) =>
-        `<div class=sg><h4>${title}</h4><dl>` + rows.map(([l, v]) => `<dt>${l}</dt><dd>${v}</dd>`).join('') + '</dl></div>'
+        `<div class=sg><h4>${title}</h4><dl>` + rows.map(([l, v, tip]) => (tip ? `<dt title="${esc(tip)}">${l}</dt><dd title="${esc(tip)}">${v}</dd>` : `<dt>${l}</dt><dd>${v}</dd>`)).join('') + '</dl></div>'
     )
     .join('') +
   '</div>';
@@ -71,7 +71,7 @@ function shipStats(t, P, f) {
       ['Attack', `<b>${R0(t.atk)}</b>`],
       ['Beam / missile / rail', `${R0(t.b)} / ${R0(t.mi)} / ${R0(t.ra)}`],
       ['Armor', t.hpMax > t.hp + 0.5 ? `<b class=bd>${R0(t.hp)}</b> / ${R0(t.hpMax)} (damaged: repairs at your worlds)` : `<b>${R0(t.hp)}</b>`],
-      ['Evasion', `${R0(ev * 100)}%${f ? '' : ' (+' + R0(EVADE_PASSIVE * 100) + '% scanning passively)'}`],
+      ['Evasion', `${R0(ev * 100)}%${f ? '' : ' (+' + R0(EVADE_PASSIVE * 100) + '% scanning passively)'}`, `Evasion\nShare of enemy fire dodged. Smaller ships dodge more. In battle, up to +${R0(EVADE_PER_SPEED * EVADE_SPEED_MAX * 100)}% against slower attackers (twice as fast or more) and down to ${R0(EVADE_PER_SPEED * EVADE_SPEED_MIN * 100)}% against faster ones; planetary defenses don't move, so speed makes no difference against them.`],
       ['Shields', `beams -${R0(Math.min(60, (10 * t.sh) / n))}%`],
       ['Jammers', `missiles -${R0(Math.min(60, (12 * t.jm) / n))}%`],
       ['Combat power', R0((t.atk * t.hp) / 100 / (1 - ev))],
@@ -1362,7 +1362,16 @@ document.addEventListener('input', e => {
     }
   } else if (t.id == 'ns') {
     setGalaxySize(+t.value);
+    $('#nsn').value = t.value;
     $('#nsv').innerHTML = galaxySizeText();
+  } else if (t.id == 'nsn') {
+    // Star count typed in: apply it once it's in range (it's tidied up when the box is left).
+    const n = Math.round(+t.value);
+    if (t.value !== '' && n >= MIN_STARS && n <= MAX_STARS) {
+      setGalaxySize(n);
+      $('#ns').value = n;
+      $('#nsv').innerHTML = galaxySizeText();
+    }
   } else if (['gshape', 'nriv', 'gwin', 'gseed', 'gdiff'].includes(t.id)) {
     // Setup screen galaxy options.
     if (t.id == 'gshape') INTRO.shape = t.value;
@@ -1378,7 +1387,16 @@ document.addEventListener('input', e => {
 // Dropdowns and text boxes: design hull/parts, names, production plan settings.
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id == 'dh') {
+  if (t.id == 'nsn') {
+    // Leaving the star count box: clamp to the allowed range, or put back the current count.
+    const n = Math.round(+t.value);
+    const v = t.value === '' || !isFinite(n) ? NPL : Math.min(MAX_STARS, Math.max(MIN_STARS, n));
+    setGalaxySize(v);
+    t.value = v;
+    $('#ns').value = v;
+    $('#nsv').innerHTML = galaxySizeText();
+    return; // the setup screen needs no re-render (and there may be no game yet)
+  } else if (t.id == 'dh') {
     G.dr.h = +t.value;
     G.dr.s = [];
   } else if (t.classList.contains('sl')) G.dr.s[+t.dataset.i] = t.value;

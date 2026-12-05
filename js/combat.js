@@ -5,6 +5,7 @@
 // round, each side's fire is split between its enemies, then spread over each enemy's groups
 // in proportion to their armor x (1 - evasion): big ships draw fire, and every group also
 // dodges its evasion share of the shots aimed at it (small groups dodge all-or-nothing).
+// Evasion is higher for small ships, and for ships faster than the side shooting at them.
 // Fleets attack ships and defenses; a world's population only takes collateral damage unless
 // a fleet is ordered to bombard it.
 
@@ -57,12 +58,14 @@ function fight(fl, p, label, pid, pos) {
         const t = ds(P, P.ds[d]);
         const start = Math.max(1, t.hp * n - dmgOf(f, d)); // damaged ships start weaker
         s.groups.push({
-          f, d, name: P.ds[d].n, n0: n, per: t.hp, hp0: start, hp: start, ev: evasion(t, f),
+          f, d, name: P.ds[d].n, n0: n, per: t.hp, hp0: start, hp: start, ev: evasion(t, f), spd: t.spd, mass: t.mass * n,
           b: t.b * n, mi: t.mi * n, ra: t.ra * n, sh: t.sh * n, jm: t.jm * n,
         });
       }
     });
     s.n = sumOf(s.groups, 'n0'); // ships (for shields and jammers per ship)
+    const sm = sumOf(s.groups, 'mass');
+    s.spd = sm ? s.groups.reduce((a, g) => a + g.spd * g.mass, 0) / sm : 0; // 0: no ships, only defenses
     s.bomb = !!(p && p.o >= 0 && p.o != s.o && s.fl.some(f => f.bomb && fs(f).atk > 0));
     if (p && p.o == s.o) {
       const D = defStr(P);
@@ -91,6 +94,8 @@ function fight(fl, p, label, pid, pos) {
     return g.hp0 > 0 ? Math.min(g.n0, Math.max(0, Math.ceil(g.hp / per - 0.01))) : g.n0;
   };
   const gname = g => (g.def ? g.name + ' (defense)' : g.name);
+  // Group g's evasion against fire from side s: its own, adjusted for speed against s's ships.
+  const evVs = (g, s) => (g.def || !s.spd ? g.ev : Math.max(0, Math.min(EVADE_MAX, g.ev + speedEvasion(g.spd, s.spd))));
 
   // Three rounds. Damage scales with how much of a side survives, and is split across enemies.
   // Shields blunt beams, jammers blunt missiles (each up to 60%); railgun-types ignore both.
@@ -128,10 +133,12 @@ function fight(fl, p, label, pid, pos) {
         }
         // Spread the rest over e's groups by armor x (1 - evasion); each group dodges its evasion.
         const alive = e.groups.filter(g => g.hp > 0);
-        const w = alive.reduce((a, g) => a + g.hp * (1 - g.ev), 0);
+        const ev = new Map(alive.map(g => [g, evVs(g, s)]));
+        const w = alive.reduce((a, g) => a + g.hp * (1 - ev.get(g)), 0);
         alive.forEach(g => {
-          const aimed = w ? (mil * g.hp * (1 - g.ev)) / w : 0;
-          const landed = g.n0 <= 2 ? (R() < g.ev ? 0 : aimed) : aimed * (1 - g.ev);
+          const gev = ev.get(g);
+          const aimed = w ? (mil * g.hp * (1 - gev)) / w : 0;
+          const landed = g.n0 <= 2 ? (R() < gev ? 0 : aimed) : aimed * (1 - gev);
           hits.set(g, (hits.get(g) || 0) + landed);
           if (!by.has(g)) by.set(g, new Map());
           by.get(g).set(s, (by.get(g).get(s) || 0) + landed);

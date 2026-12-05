@@ -266,6 +266,10 @@ function fs(f) {
 const evasion = (t, f) =>
   Math.min(EVADE_MAX, t.ev + (f && f.scan != 'active' ? EVADE_PASSIVE : 0) + (t.atk == 0 ? EVADE_UNARMED : 0));
 
+// Extra evasion (may be negative) for a ship of speed spd under fire from ships averaging speed vs.
+const speedEvasion = (spd, vs) =>
+  EVADE_PER_SPEED * Math.max(EVADE_SPEED_MIN, Math.min(EVADE_SPEED_MAX, spd / vs - 1));
+
 // How far fleet f's scanners see: fleets without a scanner module still see SCAN_NONE ly.
 // Passive scanning cuts the range (but keeps the fleet harder to spot).
 const fleetScan = f => (fs(f).scan || SCAN_NONE) * (f.scan == 'active' ? 1 : PASSIVE_SCAN);

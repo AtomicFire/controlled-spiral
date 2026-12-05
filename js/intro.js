@@ -6,10 +6,10 @@ const INTRO = { screen: 'title', race: 0, name: '', rivals: DEFAULT_RIVALS, shap
 // Pace multipliers picked on the setup screen (kept between games).
 const PACE_PICK = { ...SPEED_DEFAULT };
 
-// e.g. "72 stars, 1600 x 1060 ly. Hold 36 to win."
+// The rest of the size line after the star count box, e.g. "stars, 1600 x 1060 ly. Hold 36 to win."
 const galaxySizeText = () => {
   setVictory(INTRO.win);
-  return `<b>${NPL} stars</b>, ${GW} x ${GH} ly.${isFinite(WIN) ? ` Hold ${WIN} to win.` : ''}`;
+  return `stars, ${GW} x ${GH} ly.${isFinite(WIN) ? ` Hold ${WIN} to win.` : ''}`;
 };
 
 // Show a start screen ('title', 'setup', 'saves' or 'help'); with no argument, the current one.
@@ -246,7 +246,7 @@ function introSetup(back) {
     back +
     '<h1>Set up a game</h1>' +
     '<h3>Galaxy</h3>' +
-    `<p class=mu>Size: <span id=nsv>${galaxySizeText()}</span></p>` +
+    `<p class=mu>Size: <input type=number id=nsn min=${MIN_STARS} max=${MAX_STARS} value=${NPL} aria-label="Number of stars (${MIN_STARS} to ${MAX_STARS})" title="Type a number from ${MIN_STARS} to ${MAX_STARS}, or use the slider"> <span id=nsv>${galaxySizeText()}</span></p>` +
     `<input type=range id=ns min=${MIN_STARS} max=${MAX_STARS} value=${NPL} style="width:100%" aria-label="Number of stars">` +
     '<div class=setup-opts>' +
     `<label>Shape ${opt('gshape', GALAXY_SHAPES.map(([k, n]) => [k, n]), INTRO.shape)}</label>` +
@@ -426,7 +426,7 @@ function introHelp(back) {
     sec('Territory', '<p>Each world claims the space around it, and nearby worlds merge into larger regions, shown with dotted borders.</p>', ILLO.territory) +
     sec(
       'Combat',
-      '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, shields weaken beams, and jammers weaken missiles. ' +
+      '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, and so do ships faster than the enemy fleet (slower ones evade less; speed doesn\u2019t help against planetary defenses). Shields weaken beams, and jammers weaken missiles. ' +
         'When you attack a world, its ships and defenses are hit first; you can then order a <b>bombardment</b> of its population ' +
         'and <b>invade</b> with colony ships, whose troops fight over several months. Damaged ships are repaired at your worlds.</p>' +
         '<p>A red cross marks where a battle took place last month; select the world to open the battle summary.</p>',

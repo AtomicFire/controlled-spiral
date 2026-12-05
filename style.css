@@ -541,7 +541,8 @@ button.link {
 /* Controls */
 button,
 select,
-input[type='text'] {
+input[type='text'],
+input[type='number'] {
   font: inherit;
   color: var(--tx);
   background: transparent;
@@ -1181,6 +1182,12 @@ kbd {
   letter-spacing: 0.04em;
   color: var(--bad);
   border-color: var(--bad);
+}
+/* Setup screen: the star count box beside the size slider. */
+#nsn {
+  width: 4.5em;
+  padding: 2px 4px;
+  font-weight: bold;
 }
 /* Setup screen: galaxy options in a row. */
 .setup-opts {

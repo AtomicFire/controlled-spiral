@@ -186,6 +186,11 @@ const EVADE_PER_STEALTH = 0.25;
 const EVADE_PASSIVE = 0.05;
 const EVADE_UNARMED = 0.15; // unarmed ships only try to get away
 const EVADE_MAX = 0.75;
+// Speed in battle: ships faster than the side shooting at them dodge more, slower ones less.
+// Each attacking side's speed is the mass-weighted average of its ships (defenses don't move).
+const EVADE_PER_SPEED = 0.2; // evasion per 100% faster than the attackers
+const EVADE_SPEED_MIN = -0.5; // speed ratio counted from 0.5x (at most -10%)...
+const EVADE_SPEED_MAX = 1; // ...up to 2x (at most +20%)
 
 // Planetary assaults. Fleets attack ships and defenses; the population only suffers collateral
 // damage, unless a fleet is ordered to bombard it. Bombarding while defenders remain diverts
