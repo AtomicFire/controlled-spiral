@@ -382,7 +382,8 @@ function fleetShips(f) {
 // Describe what's under the cursor (G.mouse, in ly): the world or fleet there, its distance
 // from your selection (and travel time for a selected fleet), the coordinates and the zoom.
 function statusLine() {
-  if (!G.mouse) return `<span class=mu>Zoom ${(G.z || 1).toFixed(1)}×</span>`;
+  const zoom = `<span class=mu style="margin-left:auto">Zoom ${(G.z || 1).toFixed(1)}×</span>`;
+  if (!G.mouse) return zoom; // kept at the right, where it sits with the cursor's coordinates
   const m = G.mouse;
   const parts = [];
   const p = G.pl.find(q => dist(q, m) * G.sc < 9);
@@ -399,7 +400,7 @@ function statusLine() {
     const d = dist(sel, at);
     parts.push(`${R0(d)} ly from ${f ? esc(fname(f)) : sel.n}${f ? ` · ${Math.ceil(d / fs(f).spd)} months` : ''}`);
   }
-  parts.push(`<span class=mu style="margin-left:auto">x ${R0(m.x)} · y ${R0(m.y)} ly</span>`, `<span class=mu>Zoom ${(G.z || 1).toFixed(1)}×</span>`);
+  parts.push(`<span class=mu style="margin-left:auto">x ${R0(m.x)} · y ${R0(m.y)} ly</span>`, zoom.replace(' style="margin-left:auto"', ''));
   return parts.join('<span class=sep></span>');
 }
 const updateStatus = () => {

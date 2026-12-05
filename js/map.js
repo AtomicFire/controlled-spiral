@@ -311,7 +311,9 @@ function draw() {
   const Y = v => G.oy + v * sc;
   const sf = G.fl.find(f => f.id == G.fsel);
   const sp = G.pl[G.sel];
-  const pr = 3.2 * Math.min(1.8, Math.sqrt(z)); // planet radius grows a little as you zoom in
+  // Planet radius: small when zoomed out (less clutter), growing as you zoom in: 2.2px at the
+  // whole-galaxy view, about 3.6px at 2x, up to 5.8px from 4x.
+  const pr = Math.min(5.8, 2.2 * Math.pow(z, 0.7));
 
   const ring = (px, py, rad, col, a, dash, w = 1.5) => {
     x.globalAlpha = a;
@@ -804,10 +806,10 @@ function draw() {
   const by = tools ? tools.bottom - r.top + 22 : v.y + v.h / 2 - 6;
   extraBoxes.push([bx - 2, by - 18, bx + Math.max(ly * sc, 50) + 2, by + 3]);
   // Empire names in space, zoomed out: each empire's name (yours, and rivals' as far as you know
-  // their worlds) just outside its border on the side facing away from the galaxy's middle,
-  // turned to run along that edge (at right angles to the line from the middle). Names stay put:
-  // one that would overlap a name already drawn (yours first, then bigger empires) is left out,
-  // and one off the screen just isn't seen. World names keep clear of them.
+  // their worlds) runs along the empire's length (see empireAxis), a little outside its border
+  // on the side facing away from the galaxy's middle. Names stay put: one that would overlap a
+  // name already drawn (yours first, then bigger empires) is left out, and one off the screen
+  // just isn't seen. World names keep clear of them.
   if (L.terr && (G.z || 1) < LABEL_ZOOM_OWNED) {
     // Smaller when zoomed out: 8px at the whole-galaxy view, growing to 13px.
     const H = Math.round(Math.max(8, Math.min(13, 5 + 3 * (G.z || 1))));
@@ -815,33 +817,19 @@ function draw() {
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     const T = territory();
-    const C = TERR_CELL;
-    const inside = (o, gx, gy) => {
-      const t = T.owners[o];
-      const i = Math.round((gx + TERR_PAD) / C);
-      const j = Math.round((gy + TERR_PAD) / C);
-      return !!t && i >= 0 && j >= 0 && i < T.nx && j < T.ny && t.depth[j * T.nx + i] > 0;
-    };
-    const PAD = 8; // pixels between the border and the name
+    const PAD = 10; // pixels between the border and the name
     const drawn = []; // sample points along each drawn name, to test for overlaps
     const empires = G.P.map((P, o) => ({ o, worlds: G.pl.filter(p => (o == 0 ? p.o == 0 : p.k && p.k.o == o)) }))
-      .filter(e => e.worlds.length)
+      .filter(e => e.worlds.length && T.owners[e.o])
       .sort((a, b) => (a.o == 0 ? -1 : b.o == 0 ? 1 : b.worlds.length - a.worlds.length));
     for (const { o, worlds } of empires) {
-      const cx = worlds.reduce((a, p) => a + p.x, 0) / worlds.length;
-      const cy = worlds.reduce((a, p) => a + p.y, 0) / worlds.length;
-      const ang = Math.atan2(cy - GH / 2, cx - GW / 2);
-      const dx = Math.cos(ang);
-      const dy = Math.sin(ang);
-      // The border straight out from the middle: the farthest point still inside the empire.
-      const far = Math.max(...worlds.map(p => Math.hypot(p.x - cx, p.y - cy))) + TERR_REACH;
-      let edge = 0;
-      for (let d = 0; d <= far; d += C / 2) if (inside(o, cx + dx * d, cy + dy * d)) edge = d;
-      const mx = X(cx + dx * edge) + dx * (PAD + H / 2);
-      const my = Y(cy + dy * edge) + dy * (PAD + H / 2);
-      // Along the edge, turned whichever way keeps the text the right way up.
-      let rot = ang + Math.PI / 2;
-      if (Math.cos(rot) < 0) rot += Math.PI;
+      const A = empireAxis(T, o);
+      // On the line along the empire, just past its border, centred on its length.
+      const mx = X(A.x) + A.nx * (PAD + H / 2);
+      const my = Y(A.y) + A.ny * (PAD + H / 2);
+      // Turned whichever way keeps the text the right way up.
+      let rot = Math.atan2(A.uy, A.ux);
+      if (Math.cos(rot) < -1e-6) rot += Math.PI;
       const text = (o == 0 ? G.empire || DEFAULT_EMPIRE : NAMEP[o]).toUpperCase().split('').join('\u200a');
       const w = x.measureText(text).width;
       const ux = Math.cos(rot);
@@ -968,6 +956,75 @@ const TERR_LEVEL = influence(SCN[1].r);
 // Gentle, fixed noise (a few overlapping waves), so borders wobble a little.
 const terrNoise = (x, y) =>
   0.5 * Math.sin(x / 41 + 1.7 * Math.sin(y / 67)) + 0.35 * Math.sin(y / 29 + x / 53) + 0.25 * Math.sin((x + y) / 19);
+
+// Where an empire's name goes (worked out once per change of borders, in galaxy ly), using the
+// empire's largest connected patch of territory: u is the direction of the patch's length (its
+// long axis; for a roundish patch, square to the line from the galaxy's middle), n is square to
+// that, on the side away from the middle, and (x, y) is the patch's farthest point along n,
+// level with the middle of its length.
+function empireAxis(T, o) {
+  T.axis = T.axis || {};
+  if (T.axis[o]) return T.axis[o];
+  const t = T.owners[o];
+  const { nx: W, ny: Hh } = T;
+  // Label connected patches (4-neighbour flood fill) and keep the biggest.
+  const comp = new Int32Array(W * Hh);
+  let best = [];
+  let id = 0;
+  for (let k0 = 0; k0 < comp.length; k0++) {
+    if (comp[k0] || t.depth[k0] <= 0) continue;
+    id++;
+    const cells = [k0];
+    comp[k0] = id;
+    for (let q = 0; q < cells.length; q++) {
+      const k = cells[q];
+      const i = k % W;
+      for (const m of [i > 0 ? k - 1 : -1, i < W - 1 ? k + 1 : -1, k - W, k + W]) {
+        if (m >= 0 && m < comp.length && !comp[m] && t.depth[m] > 0) {
+          comp[m] = id;
+          cells.push(m);
+        }
+      }
+    }
+    if (cells.length > best.length) best = cells;
+  }
+  const at = k => [(k % W) * TERR_CELL - TERR_PAD, Math.floor(k / W) * TERR_CELL - TERR_PAD];
+  let cx = 0, cy = 0;
+  for (const k of best) {
+    const [gx, gy] = at(k);
+    cx += gx;
+    cy += gy;
+  }
+  cx /= best.length || 1;
+  cy /= best.length || 1;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const k of best) {
+    const [gx, gy] = at(k);
+    sxx += (gx - cx) ** 2;
+    syy += (gy - cy) ** 2;
+    sxy += (gx - cx) * (gy - cy);
+  }
+  // Spread along the long and short axes (eigenvalues of the spread).
+  const mid = (sxx + syy) / 2;
+  const diff = Math.hypot((sxx - syy) / 2, sxy);
+  const out = Math.atan2(cy - GH / 2, cx - GW / 2);
+  const ang = mid + diff > 1.6 * (mid - diff) ? 0.5 * Math.atan2(2 * sxy, sxx - syy) : out + Math.PI / 2;
+  const ux = Math.cos(ang), uy = Math.sin(ang);
+  let nx = -uy, ny = ux;
+  if (nx * Math.cos(out) + ny * Math.sin(out) < 0) [nx, ny] = [-nx, -ny];
+  // The patch's extent along u and n.
+  let uMin = Infinity, uMax = -Infinity, nMax = 0;
+  for (const k of best) {
+    const [gx, gy] = at(k);
+    const u = (gx - cx) * ux + (gy - cy) * uy;
+    const n = (gx - cx) * nx + (gy - cy) * ny;
+    if (u < uMin) uMin = u;
+    if (u > uMax) uMax = u;
+    if (n > nMax) nMax = n;
+  }
+  const um = isFinite(uMin) ? (uMin + uMax) / 2 : 0;
+  return (T.axis[o] = { ux, uy, nx, ny, x: cx + ux * um + nx * nMax, y: cy + uy * um + ny * nMax });
+}
 
 function territory() {
   const worlds = G.pl.map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 })).filter(w => w.o >= 0);
@@ -1379,6 +1436,11 @@ const hideTip = () => {
   if (t) t.style.display = 'none';
 };
 
+// Closest zoom: about ZOOM_CLOSE_LY light years across the map's shorter side, enough for a
+// world and its immediate neighbours (bigger galaxies zoom further, so it's the same in each).
+const ZOOM_CLOSE_LY = 100;
+const zoomMax = () => Math.max(8, Math.max(GW, GH) / ZOOM_CLOSE_LY);
+
 // Set zoom to z, keeping the galaxy point under screen position (sx, sy) where it is.
 // Zooming all the way out re-centres the map.
 function zoomAt(sx, sy, z) {
@@ -1392,11 +1454,12 @@ function zoomAt(sx, sy, z) {
   const sc0 = fit * (G.z || 1);
   const wx = (G.cx == null ? GW / 2 : G.cx) + (px - v.x) / sc0; // galaxy point under the cursor
   const wy = (G.cy == null ? GH / 2 : G.cy) + (py - v.y) / sc0;
-  G.z = Math.max(1, Math.min(8, z));
+  G.z = Math.max(1, Math.min(zoomMax(), z));
   // Keep the point under the cursor in place (even at full zoom-out, so the view never jumps
   // back to the centre; the Fit button does that).
   const sc = fit * G.z;
   setCentre(wx - (px - v.x) / sc, wy - (py - v.y) / sc);
+  updateStatus(); // the zoom shown in the status line
   drawSoon();
 }
 

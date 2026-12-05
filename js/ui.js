@@ -1336,7 +1336,7 @@ document.addEventListener('click', e => {
   } else if (a == 'mkplan') {
     p.plan = defaultPlan();
     applyPlan(p);
-  } else if (a == 'zi') G.z = Math.min(8, (G.z || 1) * 1.4);
+  } else if (a == 'zi') G.z = Math.min(zoomMax(), (G.z || 1) * 1.4);
   else if (a == 'zo') {
     G.z = Math.max(1, (G.z || 1) / 1.4); // keeps the current centre; Fit recentres
   } else if (a == 'zf') {
