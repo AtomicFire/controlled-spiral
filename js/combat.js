@@ -5,7 +5,8 @@
 // round, each side's fire is split between its enemies, then spread over each enemy's groups
 // in proportion to their armor x (1 - evasion): big ships draw fire, and every group also
 // dodges its evasion share of the shots aimed at it (small groups dodge all-or-nothing).
-// Evasion is higher for small ships, and for ships faster than the side shooting at them.
+// Evasion is higher for small ships, and for ships faster than the side shooting at them;
+// ships out of fuel lose most of theirs.
 // Fleets attack ships and defenses; a world's population only takes collateral damage unless
 // a fleet is ordered to bombard it.
 
@@ -58,7 +59,7 @@ function fight(fl, p, label, pid, pos) {
         const t = ds(P, P.ds[d]);
         const start = Math.max(1, t.hp * n - dmgOf(f, d)); // damaged ships start weaker
         s.groups.push({
-          f, d, name: P.ds[d].n, n0: n, per: t.hp, hp0: start, hp: start, ev: evasion(t, f), spd: t.spd, mass: t.mass * n,
+          f, d, name: P.ds[d].n, n0: n, per: t.hp, hp0: start, hp: start, ev: evasion(t, f), spd: t.spd, mass: t.mass * n, dry: outOfFuel(f),
           b: t.b * n, mi: t.mi * n, ra: t.ra * n, sh: t.sh * n, jm: t.jm * n,
         });
       }
@@ -95,7 +96,13 @@ function fight(fl, p, label, pid, pos) {
   };
   const gname = g => (g.def ? g.name + ' (defense)' : g.name);
   // Group g's evasion against fire from side s: its own, adjusted for speed against s's ships.
-  const evVs = (g, s) => (g.def || !s.spd ? g.ev : Math.max(0, Math.min(EVADE_MAX, g.ev + speedEvasion(g.spd, s.spd))));
+  // Ships out of fuel can barely manoeuvre: they keep STRANDED_EVADE of their evasion, and get
+  // the slowest-ship penalty against any fleet.
+  const evVs = (g, s) => {
+    if (g.def) return g.ev;
+    if (g.dry) return Math.max(0, g.ev * STRANDED_EVADE + (s.spd ? EVADE_PER_SPEED * EVADE_SPEED_MIN : 0));
+    return !s.spd ? g.ev : Math.max(0, Math.min(EVADE_MAX, g.ev + speedEvasion(g.spd, s.spd)));
+  };
 
   // Three rounds. Damage scales with how much of a side survives, and is split across enemies.
   // Shields blunt beams, jammers blunt missiles (each up to 60%); railgun-types ignore both.

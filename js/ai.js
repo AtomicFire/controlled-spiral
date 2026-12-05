@@ -20,6 +20,9 @@ function aiDesign(o) {
   const nw = Math.floor(n / 2);
   const s = [...Array(ne).fill(eng), ...Array(nw).fill(wpn)];
   if (shd && n >= 7) s.push(shd);
+  // Longer reach for big hulls once it has fuel tanks.
+  const tank = bestPart(P, ['tank', 'tank2'], 'fuelX');
+  if (tank && n >= 7) s.push(tank);
   while (s.length < n) s.push(arm);
   const key = h + ':' + s.join(',');
   if (P.ds.some(d => d.key == key)) return;
@@ -81,7 +84,7 @@ function aiDefend(o) {
     const here = warfleets.filter(f => !used.has(f.id) && f.at == p.id && !moving(f));
     here.forEach(f => (have = addPow(have, fleetPow(f))));
     const callable = warfleets
-      .filter(f => !used.has(f.id) && !here.includes(f) && !f.bomb && dist(f, p) <= RESPOND_RANGE)
+      .filter(f => !used.has(f.id) && !here.includes(f) && !f.bomb && dist(f, p) <= RESPOND_RANGE && fuelReach(f, p))
       .sort((a, b) => dist(a, p) - dist(b, p));
     const sent = [];
     for (const f of callable) {
@@ -153,8 +156,9 @@ function aiPlay(o) {
   const known = p => K[p.id];
   const targeted = p => G.fl.some(g => g.o == o && g.dest == p.id);
 
-  // Pick a new research field every 10 turns; refresh warship designs every 8.
-  if (G.turn % 10 == 1) P.fld = 'wpaescl'[rr(0, 7)];
+  // Pick a new research field every 10 turns (often Logistics when fuel keeps its scouts and
+  // colony ships at home); refresh warship designs every 8.
+  if (G.turn % 10 == 1) P.fld = P.stalled && P.t.l < 6 && R() < 0.5 ? 'l' : 'wpaescl'[rr(0, 7)];
   if (G.turn % 8 == 0) aiDesign(o);
 
   // New warship designs as Electronic warfare tech allows: jamming frigates, then cloaked raiders.
@@ -165,10 +169,17 @@ function aiPlay(o) {
   };
   if (P.t.c >= 1) addWarship('jammer', 1, ['eng', 'beam', 'jam', 'arm', 'arm']);
   if (P.t.c >= 2) addWarship('raider', 1, ['eng', 'beam', 'beam', 'cloak', 'arm']);
+  aiTenderDesign(o);
 
   // What it still needs to explore: worlds it has never surveyed.
   const unsurveyed = G.pl.filter(p => !(known(p) && known(p).h >= 2));
-  const scouts = G.fl.filter(f => f.o == o && fs(f).atk == 0 && !fs(f).col).length;
+  const scouts = G.fl.filter(f => f.o == o && fs(f).atk == 0 && !fs(f).col && !fs(f).boom).length;
+  // Tenders wanted: one, plus one for every two warfleets (up to TENDER_MAX), counting those
+  // travelling inside warfleets.
+  const isTenderDesign = d => d.key && d.key.startsWith('tender');
+  const tenderShips = G.fl.filter(f => f.o == o).reduce((a, f) => a + Object.entries(f.sh).reduce((b, [d, n]) => b + (isTenderDesign(P.ds[d]) ? n : 0), 0), 0);
+  const warfleetCount = G.fl.filter(f => f.o == o && fs(f).atk > 0 && !fs(f).col).length;
+  const tendersWanted = Math.min(TENDER_MAX, 1 + Math.floor(warfleetCount / 2));
   const colonyFleets = G.fl.filter(f => f.o == o && fs(f).col > 0).length;
   const goodTargets = G.pl.filter(p => known(p) && known(p).h >= 2 && known(p).o < 0 && hab(o, p) > 25);
   // Enemy worlds its own warships are bombarding, that its scanners show are weak enough to invade.
@@ -189,6 +200,7 @@ function aiPlay(o) {
       else if (scouts < 1 && unsurveyed.length && r < 0.7) q(p, 'ship', 0);
       else if (G.turn > 2 && r < 0.8 && colonyFleets < 2 && (goodTargets.length || sieges.length) && p.pop > 100) q(p, 'ship', 1);
       else if (nextScan && r < 0.85) q(p, 'scan', nextScan);
+      else if (P.tender != null && tenderShips < tendersWanted && !G.pl.some(w => w.o == o && w.q.some(it => it.t == 'ship' && isTenderDesign(P.ds[it.d]))) && r < 0.88) q(p, 'ship', P.tender);
       else if (p.def < Math.min(3 + Math.floor(G.turn / 30), defCap(p)) && r < 0.9) q(p, 'def');
       else if (G.turn > 6) q(p, 'ship', P.war[rr(0, P.war.length)]);
     });
@@ -202,16 +214,28 @@ function aiPlay(o) {
       const s = fs(f);
       const from = f.at != null ? G.pl[f.at] : nearestPlanet(f);
       const nearest = list => list.sort((a, b) => dist(f, a) - dist(f, b))[0];
+      // Fuel: away from its worlds and only just able to get back, it goes home to refuel.
+      // New targets must be in reach (warships and scouts must be able to get home again too).
+      const refuel = () => {
+        if (f.at != null && from.o == o) return false;
+        const home = nearestOwn(o, f);
+        if (!home || s.months > fuelMonths(f, home) + 1) return false; // still a month to spare
+        Object.assign(f, { dest: home.id, wp: null, bomb: false });
+        return true;
+      };
+      const reach = (p, back) => fuelReach(f, p, back);
       if (s.col > 0) {
         // Colony fleet: settle or invade where it is, else head for a besieged enemy world it
         // can take, or the nearest known good world.
         if (f.at != null && from.o < 0 && hab(o, from) > 0) return colonize(f);
         const canTake = p => groundForecast(s.col, p.pop, p.def).win;
         if (f.at != null && from.o >= 0 && from.o != o && !invadeProblem(f) && canTake(from)) return invade(f);
-        const t = nearest(sieges.filter(canTake)) || nearest(goodTargets.filter(p => !targeted(p)));
+        if (refuel()) return;
+        const t = nearest(sieges.filter(p => canTake(p) && reach(p))) || nearest(goodTargets.filter(p => !targeted(p) && reach(p)));
         if (t && t.id != f.at) f.dest = t.id;
       } else if (s.atk > 0) {
         if (f.guard) return; // guarding a world (see aiDefend)
+        if (refuel()) return;
         // Warfleet at a rival world whose defenses are gone: bombard the population, but stop
         // while there are still people to conquer.
         f.bomb = f.at != null && from.o >= 0 && from.o != o && !from.def && from.pop > 60;
@@ -220,16 +244,117 @@ function aiPlay(o) {
         // knows of; if it knows of none, go looking.
         // A fleet that called off an attack waits a few months (and for reinforcements).
         if (s.atk >= difficulty().attackAt && G.turn > difficulty().from && !(f.hold && G.turn - f.hold < 5)) {
-          const t = nearest(G.pl.filter(p => known(p) && known(p).o >= 0 && known(p).o != o));
-          const look = nearest(unsurveyed.filter(p => !targeted(p)));
+          const t = nearest(G.pl.filter(p => known(p) && known(p).o >= 0 && known(p).o != o && reach(p, true)));
+          const look = nearest(unsurveyed.filter(p => !targeted(p) && reach(p, true)));
           if (t) f.dest = t.id;
           else if (look) f.dest = look.id;
         }
+      } else if (s.boom) {
+        aiTender(o, f, from);
       } else {
-        // Scout (scanning actively): survey the nearest unsurveyed world nobody else is heading for.
+        // Scout (scanning actively): survey the nearest unsurveyed world nobody else is heading
+        // for that it has the fuel to reach and get back from.
         f.scan = 'active';
-        const t = nearest(unsurveyed.filter(p => !targeted(p) && p.id != f.at));
-        f.dest = t ? t.id : G.pl[rr(0, G.pl.length)].id;
+        if (refuel()) return;
+        const t = nearest(unsurveyed.filter(p => !targeted(p) && p.id != f.at && reach(p, true)));
+        P.stalled = !t && unsurveyed.length > 0; // nothing left in fuel range (see research)
+        if (t) f.dest = t.id;
+        else if (!(f.at != null && from.o == o)) {
+          const home = nearestOwn(o, f);
+          if (home) f.dest = home.id; // nothing left in reach from here: refuel and look again
+        }
       }
     });
+}
+
+// ---------- Tenders ----------
+// Once it has refuelling booms, the AI designs tenders: its biggest hull, a third engines, a
+// boom and the rest fuel tanks. Idle tenders rescue its stranded fleets (flying out to them,
+// refuelling them with the boom, then going home), or else join a warfleet waiting at the same
+// world, so the warfleet carries the extra fuel and can strike further.
+const TENDER_MAX = 4;
+
+function aiTenderDesign(o) {
+  const P = G.P[o];
+  if (!ok(P, PARTS.boom.req)) return;
+  const h = [5, 4, 2, 1].find(i => ok(P, HULLS[i].req));
+  const n = HULLS[h].s;
+  const eng = bestPart(P, ['eng', 'ion', 'fus', 'warp'], 'th');
+  const tank = bestPart(P, ['tank', 'tank2'], 'fuelX');
+  const s = [...Array(Math.ceil(n / 3)).fill(eng), 'boom'];
+  while (s.length < n) s.push(tank);
+  const key = 'tender:' + h + ':' + s.join(',');
+  const i = P.ds.findIndex(d => d.key == key);
+  if (i >= 0) return;
+  P.ds.push({ n: className(P), h, s, key });
+  P.tender = P.ds.length - 1;
+}
+
+// Does fleet g need fuel brought to it? Out of fuel, or nearly, away from its worlds.
+const needsTender = g => {
+  if (g.at != null && G.pl[g.at].o == g.o) return false;
+  const s = fs(g);
+  return outOfFuel(g) || s.months < 1;
+};
+
+// Is fleet f a tender on auto-rescue? Unarmed fleets with a refuelling boom are, unless their
+// owner turned it off (f.noRescue).
+const autoRescue = f => {
+  const s = fs(f);
+  return s.boom > 0 && !s.atk && !s.col && !f.noRescue;
+};
+
+// Rescue orders for idle tender f (the AI's tenders, and yours on auto-rescue): fly out from
+// home to the nearest of its owner's stranded fleets that it can reach and get back from, refuel
+// it (the boom does that at the end of the month it arrives), then go home. Returns true if it
+// gave f an order or f is busy with a rescue.
+function tenderRescue(f) {
+  const o = f.o;
+  const atHome = f.at != null && G.pl[f.at].o == o;
+  const here = g => (f.at != null ? g.at == f.at : g.at == null && dist(g, f) <= SAME_PLACE);
+  const goTo = g => {
+    if (g.at != null) Object.assign(f, { dest: g.at, wp: null });
+    else Object.assign(f, { dest: null, wp: { x: g.x, y: g.y } });
+  };
+  if (f.rescue != null) {
+    const job = G.fl.find(g => g.id == f.rescue);
+    if (job && needsTender(job) && !here(job)) {
+      goTo(job); // on its way (or held up): keep going
+      return true;
+    }
+    f.rescue = null;
+    if (!atHome) {
+      const home = nearestOwn(o, f);
+      if (home) {
+        Object.assign(f, { dest: home.id, wp: null });
+        if (o == 0) evt('move', `${fname(f)} is heading back to ${home.n} after its rescue.`, home.id, f.id);
+      }
+      return true;
+    }
+  }
+  if (!atHome) return false;
+  const taken = g => G.fl.some(t => t != f && t.o == o && t.rescue == g.id);
+  const stranded = G.fl
+    .filter(g => g.o == o && g != f && needsTender(g) && !taken(g) && fuelReach(f, { x: g.x, y: g.y }, true))
+    .sort((a, b) => dist(a, f) - dist(b, f))[0];
+  if (!stranded) return false;
+  f.rescue = stranded.id;
+  goTo(stranded);
+  if (o == 0) evt('move', `${fname(f)} is flying out to refuel ${fname(stranded)}.`, nearestPlanet(stranded).id, f.id);
+  return true;
+}
+
+// Orders for the AI's idle tender fleet f (from = the world it's at or nearest): rescues first;
+// away from home with nothing to do, go home; at home, travel with a warfleet waiting there that
+// has no tender yet (keeping one tender free at home for rescues once it has more than one).
+function aiTender(o, f, from) {
+  if (tenderRescue(f)) return;
+  if (!(f.at != null && from.o == o)) {
+    const home = nearestOwn(o, f);
+    if (home) Object.assign(f, { dest: home.id, wp: null });
+    return;
+  }
+  const free = G.fl.filter(t => t.o == o && t != f && fs(t).boom && !fs(t).atk && t.at != null && G.pl[t.at].o == o).length;
+  const host = G.fl.find(g => g.o == o && g != f && g.at == f.at && !moving(g) && fs(g).atk > 0 && !fs(g).col && !fs(g).boom && !g.guard);
+  if (host && (free > 0 || G.turn % 3 == 0)) mergeFleets(host, f);
 }

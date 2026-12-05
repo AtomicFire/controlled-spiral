@@ -570,6 +570,8 @@ function draw() {
     const l1 = `${tgt.n ? tgt.n + ' \u00b7 ' : ''}${d} ly \u00b7 ${turnsText(Math.ceil(d / fs(sf).spd))}`;
     let l2 = '';
     let c2 = mc('--mu');
+    // Fuel: whether it can get there, and back home again.
+    const fl = fuelPreview(sf, tgt);
     if (tgt.n && fs(sf).col > 0) {
       const k = tgt.k;
       if (k && k.o >= 0) [l2, c2] = [k.o == 0 ? 'yours' : 'held by ' + NAMEP[k.o], mc(COL[k.o])];
@@ -578,16 +580,28 @@ function draw() {
       else l2 = 'habitability unknown';
     }
     x.font = '11px sans-serif';
-    const w = Math.max(x.measureText(l1).width, l2 ? x.measureText(l2).width : 0);
+    const lines = [[l1, mc('--tx')], ...(l2 ? [[l2, c2]] : []), ...(fl ? [fl] : [])];
+    const w = Math.max(...lines.map(([t]) => x.measureText(t).width));
     const lx = X(tgt.x) + 12;
     const ly = Y(tgt.y) - 18;
     x.fillStyle = 'rgba(0,0,0,0.8)';
-    x.fillRect(lx - 4, ly - 12, w + 8, l2 ? 30 : 17);
-    x.fillStyle = mc('--tx');
-    x.fillText(l1, lx, ly);
-    if (l2) {
-      x.fillStyle = c2;
-      x.fillText(l2, lx, ly + 14);
+    x.fillRect(lx - 4, ly - 12, w + 8, 3 + 14 * lines.length);
+    lines.forEach(([t, c], i) => {
+      x.fillStyle = c;
+      x.fillText(t, lx, ly + 14 * i);
+    });
+    // Fuel range: how far the fleet can fly before its fuel runs out (dotted).
+    const fr = fuelRange(sf);
+    if (fr) {
+      x.setLineDash([2, 5]);
+      x.strokeStyle = mc('--p1');
+      x.globalAlpha = 0.55;
+      x.lineWidth = 1.2;
+      x.beginPath();
+      x.arc(X(sf.x), Y(sf.y), fr * sc, 0, Math.PI * 2);
+      x.stroke();
+      x.setLineDash([]);
+      x.globalAlpha = 1;
     }
   }
 
@@ -1084,6 +1098,7 @@ function drawTerritory(x, r, sc, css) {
 // the world it's already at cancels its move.
 function sendFleet(f, p, wx, wy) {
   setAuto(f, null);
+  f.rescue = null; // your order replaces any rescue it was on (auto-rescue resumes once it's home)
   f.wd = null;
   f.tgt = null;
   f.route = null; // a new order replaces any waypoints
@@ -1275,6 +1290,28 @@ function worldTip(p) {
 
 // ---------- Fleet tooltips ----------
 
+// Fuel range of your fleet f in ly: how far it can fly before running out (on full tanks if it
+// is at one of your worlds, as it refuels before leaving), or null if fuel doesn't limit it.
+function fuelRange(f) {
+  const s = fs(f);
+  if (!isFinite(s.months)) return null;
+  const home = f.at != null && G.pl[f.at].o == f.o;
+  return s.spd * (home ? s.fuelCap / s.fuelUse : s.months);
+}
+
+// The fuel line of the course preview from fleet f to tgt (a world or point): [text, colour].
+function fuelPreview(f, tgt) {
+  const s = fs(f);
+  if (!isFinite(s.months)) return null;
+  const have = f.at != null && G.pl[f.at].o == f.o ? s.fuelCap / s.fuelUse : s.months;
+  const out = Math.ceil(dist(f, tgt) / s.spd - 1e-9);
+  if (out > have + 1e-9) return [`not enough fuel: runs out after ${monthsText(have)}`, mc('--bad')];
+  if (tgt.n && tgt.o == 0) return ['fuel: enough, refuels there', mc('--mu')];
+  const left = have - out;
+  if (fuelMonths(f, tgt, true) <= have + 1e-9) return [`fuel: ${monthsText(left)} left there, enough to get home`, mc('--mu')];
+  return [`fuel: ${monthsText(left)} left there, not enough to get home`, mc('--p1')];
+}
+
 function fleetTip(f) {
   const P = G.P[f.o];
   const own = f.o == 0;
@@ -1284,6 +1321,7 @@ function fleetTip(f) {
   const lines = Object.entries(f.sh)
     .filter(e => e[1] > 0)
     .map(([d, n]) => `${n}\u00d7 ${esc(designTip(P, P.ds[d]))}`);
+  if (own && isFinite(fs(f).months)) lines.push('Fuel: ' + fuelText(f, fs(f)));
   return head + '<br>' + lines.join('<br>');
 }
 

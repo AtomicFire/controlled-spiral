@@ -253,7 +253,7 @@ function shipPlan(style, h) {
 }
 
 // Which modules get a marking first when a hull has fewer module spots than modules.
-const MODULE_ORDER = ['col', 'hab', 'scan2', 'scan', 'cloak2', 'cloak', 'dfl', 'shd', 'jam2', 'jam', 'neu', 'tri', 'arm'];
+const MODULE_ORDER = ['col', 'hab', 'tank2', 'tank', 'boom', 'skim', 'scoop', 'reg', 'scan2', 'scan', 'cloak2', 'cloak', 'dfl', 'shd', 'jam2', 'jam', 'neu', 'tri', 'arm'];
 
 // SVG markup for design d (hull d.h, parts d.s) in a style, size px x px (no outer <svg>).
 function shipArt(style, d, px) {

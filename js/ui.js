@@ -59,6 +59,29 @@ const statGrid = groups =>
 
 const R0 = Math.round;
 
+// Months as text with one decimal place at most, e.g. "4.5 months", "1 month".
+const monthsText = m => {
+  const v = Math.floor(m * 10 + 1e-6) / 10;
+  return v + (v == 1 ? ' month' : ' months');
+};
+// "4.5 of 6 months" for fleet f (stats t); "out of fuel" at none.
+const fuelText = (f, t) => (outOfFuel(f) ? 'out of fuel' : `${monthsText(t.months).replace(/ months?$/, '')} of ${monthsText(t.fuelCap / t.fuelUse)}`);
+// Fuel rows for ship or fleet stats t (from ds or fs); f = the fleet, if it's one.
+function fuelRows(t, f) {
+  if (!t.fuelUse) return [];
+  const full = t.fuelCap / t.fuelUse;
+  const tip = `Fuel\nA fleet burns a month\u2019s fuel for every month it ends away from your worlds, and refuels completely at one of them. With none left it can\u2019t move until a fleet with a refuelling boom tops it up. Logistics research cuts fuel use.`;
+  const rows = [
+    f ? ['Fuel left', `<b class="${outOfFuel(f) ? 'bd' : ''}">${fuelText(f, t)}</b>`, tip] : ['Fuel', `<b>${monthsText(full)}</b>`, tip],
+    ['Tanks', `${R0(t.fuelCap)} fuel, burns ${Math.round(t.fuelUse * 10) / 10} a month`],
+    ['Range', `${R0(t.spd * full)} ly one way, ${R0((t.spd * full) / 2)} ly out and back`, 'Range\nOn full tanks: how far it can fly before the fuel runs out, and how far it can go and still get back.'],
+  ];
+  if (t.boom) rows.push(['Refuelling boom', 'refuels your other fleets in the same place']);
+  if (t.skim) rows.push(['Gas skimmers', `+${Math.round(t.skim * 10) / 10} fuel a month while parked at any world`]);
+  if (t.scoop) rows.push(['Ramscoops', `+${Math.round(t.scoop * 10) / 10} fuel a month while moving`]);
+  return rows;
+}
+
 // Stat groups for ship or fleet stats t (from ds or fs) of player P. For a fleet, pass f to
 // include its scanner mode; for a design, its cost is included.
 function shipStats(t, P, f) {
@@ -81,6 +104,7 @@ function shipStats(t, P, f) {
       ['Mass', R0(t.mass)],
       ...(t.th != null ? [['Thrust', R0(t.th)]] : []),
     ]],
+    ['Fuel', fuelRows(t, f)],
     ['Sensors', [
       ['Scanner', `${R0(scanR)} ly${f ? ' (' + f.scan + ')' : t.scan ? '' : ' (no scanner module)'}`],
       ['Full detail within', detail + ' ly'],
@@ -198,7 +222,8 @@ function fleetOrders(f, t) {
   const status = moving(f)
     ? `Heading to ${f.dest != null ? wlink(G.pl[f.dest]) : 'a point in space'} · ${R0(dist(f, target(f)))} ly, arrives in ${turnsText(Math.ceil(dist(f, target(f)) / t.spd))}`
     : f.at != null ? `Holding at ${wlink(G.pl[f.at])}` : 'Holding in space';
-  s += `<p>${status}</p>`;
+  const fuelNote = isFinite(t.months) ? ` · <span class="${outOfFuel(f) || f.lowWarned ? 'bd' : 'mu'}" title="Fuel left (it refuels completely at your worlds)">fuel: ${fuelText(f, t)}</span>` : '';
+  s += `<p>${status}${fuelNote}</p>`;
   s += '<div class=chips>' + Object.entries(f.sh).filter(e => e[1] > 0)
     .map(([d, n]) => `<span class=fchip title="${esc(designTip(P, P.ds[d]))}">${icon(P.ds[d], 2, P)} ${n}\u00d7 ${P.ds[d].n}</span>`).join('') + '</div>';
 
@@ -224,7 +249,12 @@ function fleetOrders(f, t) {
       ? '<button data-a=ac class=on>Settle on arrival: on</button>'
       : '<button data-a=ac title="Colonize an unclaimed world, or invade an enemy one, when the fleet gets there">Settle on arrival</button>';
   }
-  if (t.atk == 0 && !t.col) {
+  if (t.boom && !t.atk && !t.col) {
+    // Tenders: auto-rescue (on unless you turn it off).
+    s += f.noRescue
+      ? '<button data-a=rescue title="Fly out to refuel your stranded fleets, then come home">Auto-rescue: off</button>'
+      : `<button data-a=rescue class=on title="Flies out to refuel your fleets that are stranded or nearly out of fuel (and can be reached and got back from), then comes home. Click to turn off.">Auto-rescue: on${f.rescue != null && G.fl.some(g => g.id == f.rescue) ? ' (rescuing ' + esc(fname(G.fl.find(g => g.id == f.rescue))) + ')' : ''}</button>`;
+  } else if (t.atk == 0 && !t.col) {
     s += f.auto != null
       ? '<button data-a=auto data-v=off class=on>Stop auto-scout</button>'
       : '<button data-a=auto>Auto-scout from destination</button>';
@@ -306,6 +336,7 @@ const PART_FAMILIES = [
   ['cloak', 'cloak2'],
   ['col', 'hab'],
   ['scan', 'scan2'],
+  ['tank', 'tank2'],
 ];
 function upgradePart(P, k) {
   const fam = PART_FAMILIES.find(f => f.includes(k));
@@ -388,7 +419,7 @@ function designNew() {
           const lk = !ok(P, v.req);
           return (
             `<option value=${k} ${dr.s[i] == k ? 'selected' : ''} ${lk ? 'disabled' : ''}>` +
-            `${partLabel(k)}${lk ? ' (needs ' + reqt(v.req) + ')' : ''}</option>`
+            `${partLabel(k, dr.h)}${lk ? ' (needs ' + reqt(v.req) + ')' : ''}</option>`
           );
         })
         .join('') +
@@ -746,7 +777,7 @@ const evList = ev =>
 const idleFleets = () => G.fl.filter(f => f.o == 0 && !moving(f) && f.auto == null && !f.scrap && !f.ic).sort((a, b) => a.id - b.id);
 
 // "Needs attention" at the top of the latest report: worlds attacked, research finished, empty
-// production queues and idle fleets, each with buttons to jump straight to it.
+// production queues, fleets out of or low on fuel, and idle fleets, each with buttons to jump straight to it.
 function attentionList(r) {
   const rows = [];
   const btns = (list, f, max = 6) =>
@@ -757,6 +788,10 @@ function attentionList(r) {
   if (res) rows.push(['', `Research: ${res} new level${res > 1 ? 's' : ''}`, '<button data-a=drawer data-v=res>Open research</button>']);
   const empty = emptyQueues();
   if (empty.length) rows.push(['bd', `${empty.length} empty production queue${empty.length > 1 ? 's' : ''}`, btns(empty, p => `<button data-a=wprod data-v=${p.id}>${p.n}</button>`)]);
+  const dry = G.fl.filter(f => f.o == 0 && outOfFuel(f));
+  if (dry.length) rows.push(['bd', `${dry.length} fleet${dry.length > 1 ? 's' : ''} out of fuel`, btns(dry, f => `<button data-a=olf data-v=${f.id}>${fname(f)}</button>`)]);
+  const low = G.fl.filter(f => f.o == 0 && f.lowWarned && !outOfFuel(f));
+  if (low.length) rows.push(['bd', `${low.length} fleet${low.length > 1 ? 's' : ''} low on fuel`, btns(low, f => `<button data-a=olf data-v=${f.id}>${fname(f)}</button>`)]);
   const idle = idleFleets();
   if (idle.length) rows.push(['', `${idle.length} idle fleet${idle.length > 1 ? 's' : ''} <span class=mu>(Tab)</span>`, btns(idle, f => `<button data-a=olf data-v=${f.id}>${fname(f)}</button>`)]);
   if (!rows.length) return '';
@@ -1174,7 +1209,7 @@ document.addEventListener('click', e => {
     // Cancel the move: the fleet stays where it is (at a world, or in deep space).
     if (f) {
       setAuto(f, null);
-      Object.assign(f, { dest: null, wp: null, tgt: null, wd: null });
+      Object.assign(f, { dest: null, wp: null, tgt: null, wd: null, rescue: null });
     }
   } else if (a == 'bat') G.bview = +v;
   else if (a == 'batx') G.bview = null;
@@ -1213,6 +1248,12 @@ document.addEventListener('click', e => {
   else if (a == 'auto') {
     // Auto-scout outward from the destination, or from here (or the nearest world, in deep space).
     if (f) setAuto(f, v == 'off' ? null : f.dest != null ? f.dest : f.at != null ? f.at : nearestPlanet(f.wp || f).id);
+  } else if (a == 'rescue') {
+    // Tender auto-rescue on/off (turning it off drops any rescue it was on).
+    if (f) {
+      f.noRescue = !f.noRescue;
+      if (f.noRescue) f.rescue = null;
+    }
   } else if (a == 'col') colonize(f);
   else if (a == 'inv' || a == 'bomb') {
     // Invade at the end of the turn, or bombard the population: toggles, for the selected fleet

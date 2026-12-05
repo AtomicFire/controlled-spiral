@@ -153,7 +153,7 @@ const defStr = P => {
 // its owner's tech or race, or the game pace changes. The cached object is shared: don't change it.
 const DS_CACHE = new WeakMap();
 function ds(P, d) {
-  const key = d.h + ':' + d.s.join(',') + ':' + [P.t.w, P.t.p, P.t.a, P.t.c, P.t.s].join('-') + ':' + P.r.n + ':' + pace('ship');
+  const key = d.h + ':' + d.s.join(',') + ':' + [P.t.w, P.t.p, P.t.a, P.t.c, P.t.s, P.t.l].join('-') + ':' + P.r.n + ':' + pace('ship');
   const c = DS_CACHE.get(d);
   if (c && c.key == key) return c.v;
   const v = designStats(P, d);
@@ -164,7 +164,7 @@ function designStats(P, d) {
   const H = HULLS[d.h];
   const sum = k => d.s.reduce((a, x) => a + ((PARTS[x] || {})[k] || 0), 0);
   const cost = [...H.c];
-  d.s.forEach(k => PARTS[k].c.forEach((v, i) => (cost[i] += v)));
+  d.s.forEach(k => partCost(k, d.h).forEach((v, i) => (cost[i] += v)));
 
   const m = (1 + 0.12 * P.t.w) * P.r.atk * (H.weaponX || 1); // weapon multiplier
   const dmg = kind => d.s.reduce((a, x) => a + (PARTS[x].kind == kind ? PARTS[x].dmg : 0), 0) * m;
@@ -175,7 +175,10 @@ function designStats(P, d) {
   const jm = sum('jm');
   const ns = sum('ns');
 
-  const mass = H.m + sum('m');
+  const mass = H.m + d.s.reduce((a, k) => a + partMass(k, d.h), 0);
+  // Fuel: what the ship carries and burns a month (less with a drive regulator and Logistics).
+  const fuelCap = H.fuel * (FUEL_MONTHS + sum('fuelX'));
+  const fuelUse = H.fuel * (1 - Math.min(FUEL_REGULATOR, sum('regX'))) * (1 - Math.min(FUEL_TECH_MAX, FUEL_PER_LEVEL * (P.t.l || 0)));
   const th = sum('th') * (1 + 0.1 * P.t.p);
   // Stealth 0..CLOAK_MAX: the share of enemy scanner range this ship hides from.
   const cloak = Math.min(CLOAK_MAX, sum('ck') * (CLOAK_BASE + CLOAK_PER_TECH * P.t.c) + P.r.cloak);
@@ -201,6 +204,11 @@ function designStats(P, d) {
     cloak,
     // Evasion (before the fleet's scanner mode): small ships dodge more.
     ev: Math.min(EVADE_MAX, EVADE_K / Math.sqrt(mass) + EVADE_PER_JAMMER * jm + EVADE_PER_STEALTH * cloak),
+    fuelCap,
+    fuelUse,
+    boom: sum('boom'), // refuelling booms
+    skim: H.fuel * sum('skimX'), // fuel made a month parked at any world
+    scoop: sum('scoop'), // fuel made a month while moving
   };
 }
 
@@ -238,7 +246,7 @@ const dmgOf = (f, d) => (f.dmg && f.dmg[d]) || 0;
 // Noise (from jammers) is how much closer enemies must be to identify the fleet.
 function fs(f) {
   const P = G.P[f.o];
-  const s = { spd: 1e9, b: 0, mi: 0, ra: 0, atk: 0, hp: 0, col: 0, sh: 0, jm: 0, scan: 0, n: 0, mass: 0, cloak: 0, ev: 0 };
+  const s = { spd: 1e9, b: 0, mi: 0, ra: 0, atk: 0, hp: 0, col: 0, sh: 0, jm: 0, scan: 0, n: 0, mass: 0, cloak: 0, ev: 0, fuelCap: 0, fuelUse: 0, boom: 0, skim: 0, scoop: 0 };
   let cloakMass = 0;
   let evMass = 0;
   for (const d in f.sh) {
@@ -246,7 +254,7 @@ function fs(f) {
     if (n <= 0) continue;
     const t = ds(P, P.ds[d]);
     s.spd = Math.min(s.spd, t.spd);
-    for (const k of ['b', 'mi', 'ra', 'atk', 'hp', 'col', 'sh', 'jm']) s[k] += t[k] * n;
+    for (const k of ['b', 'mi', 'ra', 'atk', 'hp', 'col', 'sh', 'jm', 'fuelCap', 'fuelUse', 'boom', 'skim', 'scoop']) s[k] += t[k] * n;
     s.scan = Math.max(s.scan, t.scan);
     s.n += n;
     s.mass += t.mass * n;
@@ -258,7 +266,56 @@ function fs(f) {
   s.cloak = s.mass ? cloakMass / s.mass : 0;
   s.ev = s.mass ? evMass / s.mass : 0;
   s.noise = s.n ? Math.min(NOISE_MAX, (NOISE_PER_JAMMER * s.jm) / s.n) : 0;
+  // Fuel: f.fuel is the share of the fleet's tanks that's full (missing = full).
+  s.fuel = s.fuelCap * fuelShare(f);
+  s.months = s.fuelUse ? s.fuel / s.fuelUse : Infinity; // months of fuel left
   return s;
+}
+
+// ---------- Fuel ----------
+// A fleet's fuel is kept as the share of its tanks that's full (f.fuel, 0..1; missing = full),
+// so it stays right when ships are lost. New ships join full; merged fleets pool their fuel.
+const fuelShare = f => (f.fuel == null ? 1 : f.fuel);
+const outOfFuel = f => fuelShare(f) <= 1e-6;
+// Fuel capacity of ships sh ({design: count}) of player o.
+const fuelCapOf = (o, sh) => Object.entries(sh).reduce((a, [d, n]) => a + ds(G.P[o], G.P[o].ds[d]).fuelCap * n, 0);
+// Pool fuel when ships sh (holding share `share` of their tanks) join fleet f. Call before adding them.
+function poolFuel(f, sh, share = 1) {
+  const a = fuelCapOf(f.o, f.sh);
+  const b = fuelCapOf(f.o, sh);
+  if (a + b > 0) f.fuel = (fuelShare(f) * a + share * b) / (a + b);
+}
+// Months of fuel fleet f needs to reach p (and with back = true, to get home from there too: to
+// its owner's world nearest p). Each month it ends away from home costs a month's fuel, and it
+// needs some fuel left to move at all, so the month it arrives at one of its worlds is free but
+// it must still have a little in the tank (FUEL_EPS) to set off on it.
+const FUEL_EPS = 0.01;
+function fuelMonths(f, p, back) {
+  const spd = fs(f).spd;
+  const out = Math.ceil(dist(f, p) / spd - 1e-9);
+  if (!back) return p.o == f.o && p.n ? out - 1 + FUEL_EPS : out;
+  const home = nearestOwn(f.o, p);
+  return out + (home ? Math.ceil(dist(p, home) / spd - 1e-9) : Infinity) - 1 + FUEL_EPS;
+}
+// Player o's world nearest point p (or null).
+function nearestOwn(o, p) {
+  let best = null;
+  let bd = Infinity;
+  for (const q of G.pl) {
+    if (q.o != o) continue;
+    const d = dist(p, q);
+    if (d < bd) [best, bd] = [q, d];
+  }
+  return best;
+}
+// Can fleet f fly to p with the fuel it has (and get home again, if back)? Fleets at one of
+// their owner's worlds count as full, as they refuel before leaving.
+function fuelReach(f, p, back) {
+  const s = fs(f);
+  if (!isFinite(s.months)) return true;
+  const home = f.at != null && G.pl[f.at].o == f.o;
+  const months = home ? s.fuelCap / s.fuelUse : s.months;
+  return fuelMonths(f, p, back) <= months + 1e-9;
 }
 
 // Evasion of a ship with stats t in fleet f: passive scanning makes it a little harder to target,
@@ -333,6 +390,7 @@ function addFleet(o, at, sh, separate) {
   const p = G.pl[at];
   const f = !separate && G.fl.find(f => f.o == o && f.at == at && !moving(f) && !f.scrap && !f.ic);
   if (!f) return newFleet(o, at, p.x, p.y, sh);
+  poolFuel(f, sh);
   for (const d in sh) f.sh[d] = (f.sh[d] || 0) + sh[d];
   return f;
 }
@@ -343,6 +401,7 @@ const samePlace = (a, b) =>
 
 // Move all of fleet `from`'s ships into fleet `into`.
 function mergeFleets(into, from) {
+  poolFuel(into, from.sh, fuelShare(from));
   into.dmg = into.dmg || {};
   for (const d in from.sh) {
     into.sh[d] = (into.sh[d] || 0) + from.sh[d];
@@ -361,6 +420,7 @@ function splitFleet(f, counts) {
   }
   if (!Object.keys(sh).length) return null;
   const g = newFleet(f.o, f.at, f.x, f.y, sh);
+  g.fuel = f.fuel; // both parts keep the same share of their tanks
   // Damage moves with the ships, in proportion.
   g.dmg = {};
   for (const d in sh) {
@@ -808,10 +868,17 @@ function newGame(ri, speed, name, opts = {}) {
   // A race with homeHab < 100 starts on a world that suits it only that well.
   // "Outer" by rank, so it works for any shape: worlds 40-85% of the way out from the centre
   // (not in the crowded middle, nor alone at the very edge).
+  // Fuel limits early expansion, so a homeworld needs at least HOME_NEIGHBOURS other stars
+  // within HOME_REACH ly (when enough stars have them).
   const byDist = G.pl.slice().sort((a, b) => Math.hypot((a.x - GW / 2) / GW, (a.y - GH / 2) / GH) - Math.hypot((b.x - GW / 2) / GW, (b.y - GH / 2) / GH));
-  const outer = byDist.slice(Math.floor(byDist.length * 0.4), Math.ceil(byDist.length * 0.85));
+  const neighbours = p => G.pl.filter(q => q != p && dist(p, q) <= HOME_REACH).length;
+  const roomy = list => {
+    const ok = list.filter(p => neighbours(p) >= HOME_NEIGHBOURS);
+    return ok.length >= G.P.length * 2 ? ok : list;
+  };
+  const outer = roomy(byDist.slice(Math.floor(byDist.length * 0.4), Math.ceil(byDist.length * 0.85)));
   const hs = [outer[rr(0, outer.length)]];
-  const pool = byDist.slice(Math.floor(byDist.length * 0.2), Math.ceil(byDist.length * 0.9)); // not the outermost stars
+  const pool = roomy(byDist.slice(Math.floor(byDist.length * 0.2), Math.ceil(byDist.length * 0.9))); // not the outermost stars
   for (let i = 1; i < G.P.length; i++) {
     hs.push(
       pool.reduce((b, p) =>

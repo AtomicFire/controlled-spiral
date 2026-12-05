@@ -467,13 +467,22 @@ function introHelp(back) {
     ) +
     sec(
       'Ships and fleets',
-      '<p>Design ship classes from a hull and parts: engines, weapons, armor, shields, scanners, cloaks and colonists. ' +
+      '<p>Design ship classes from a hull and parts: engines, weapons, armor, shields, scanners, cloaks, colonists and fuel tanks. ' +
         'As research unlocks better parts, <b>Upgrade</b> on the Designs screen swaps them in like for like. ' +
         'Ship icons are drawn in your empire\u2019s ship style (picked at setup; every rival has its own), with rings for weapons, boxes for modules and coloured exhausts for engines. ' +
         'Ships travel in <b>fleets</b>: select a fleet, then choose a world or a point in space as its destination. ' +
         'Colony ships settle unclaimed worlds or invade rival ones. ' +
         'Your <b>command points</b> limit the size of your navy; you gain more with each world you hold, every 20 factories and each level of Logistics research.</p>',
       ILLO.fleets
+    ) +
+    sec(
+      'Fuel',
+      `<p>Every ship carries <b>${FUEL_MONTHS} months of fuel</b>, and a fleet shares its ships\u2019 fuel. A fleet burns a month\u2019s worth for every month it ends away from your worlds, ` +
+        'and refuels completely at one of them, so a fleet can go about half its fuel out and still get back. ' +
+        'With no fuel left a fleet can\u2019t move, and in battle it can barely dodge. When you plot a course (right-click, or hold <kbd>Shift</kbd>), the label says whether the fleet can get there and back, and a dotted ring shows how far its fuel lasts; ' +
+        'the Report warns you when a fleet is running low. ' +
+        '<b>Logistics</b> research cuts fuel use and unlocks fuel parts: fuel tanks (sized to the hull, so big ships carry far more), drive regulators that cut a ship\u2019s fuel use, ' +
+        'refuelling booms that let a fleet refuel your others in the same place (a big ship full of tanks makes a tender; unarmed tenders are on <b>auto-rescue</b> unless you turn it off, flying out to refuel your stranded fleets and then coming home), gas skimmers that refuel slowly while parked at any world, and late in the game ramscoops that gather fuel on the move, enough to keep a scout going indefinitely.</p>'
     ) +
     sec(
       'Scanning and stealth',
@@ -487,7 +496,7 @@ function introHelp(back) {
     sec('Territory', '<p>Each world claims the space around it, and nearby worlds merge into larger regions, shown with dotted borders.</p>', ILLO.territory) +
     sec(
       'Combat',
-      '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, and so do ships faster than the enemy fleet (slower ones evade less; speed doesn\u2019t help against planetary defenses). Shields weaken beams, and jammers weaken missiles. ' +
+      '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, and so do ships faster than the enemy fleet (slower ones evade less; speed doesn\u2019t help against planetary defenses); fleets out of fuel lose most of their evasion. Shields weaken beams, and jammers weaken missiles. ' +
         'When you attack a world, its ships and defenses are hit first; you can then order a <b>bombardment</b> of its population ' +
         'and <b>invade</b> with colony ships, whose troops fight over several months. Damaged ships are repaired at your worlds.</p>' +
         '<p>A red cross marks where a battle took place last month; select the world to open the battle summary.</p>',

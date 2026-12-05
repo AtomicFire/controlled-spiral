@@ -41,13 +41,14 @@ const REFINE_RESERVE = 50;
 // Hulls: n = name, s = slots, c = cost, hp = base armor, m = mass, req = tech needed.
 // The colony hull is sturdy (armor x1.5) but a poor gun platform (weapons x0.5).
 // cp = command points each ship uses (colony hulls are exempt); see CP_BASE below.
+// fuel = units of fuel the hull burns a month away from your worlds (it carries FUEL_MONTHS of it).
 const HULLS = [
-  { n: 'Scout', s: 3, c: [5, 1, 0, 1], hp: 15, m: 10, cp: 1 },
-  { n: 'Frigate', s: 5, c: [12, 3, 1, 1], hp: 40, m: 30, cp: 2 },
-  { n: 'Cruiser', s: 7, c: [22, 6, 2, 2], hp: 90, m: 70, cp: 4 },
-  { n: 'Colony hull', s: 4, c: [14, 2, 0, 3], hp: 25, m: 25, armorX: 1.5, weaponX: 0.5, cp: 0 },
-  { n: 'Battleship', s: 10, c: [40, 10, 4, 4], hp: 200, m: 140, req: { a: 4 }, cp: 8 },
-  { n: 'Dreadnought', s: 13, c: [70, 16, 8, 8], hp: 380, m: 230, req: { a: 7, p: 5 }, cp: 14 },
+  { n: 'Scout', s: 3, c: [5, 1, 0, 1], hp: 15, m: 10, cp: 1, fuel: 1 },
+  { n: 'Frigate', s: 5, c: [12, 3, 1, 1], hp: 40, m: 30, cp: 2, fuel: 2 },
+  { n: 'Cruiser', s: 7, c: [22, 6, 2, 2], hp: 90, m: 70, cp: 4, fuel: 4 },
+  { n: 'Colony hull', s: 4, c: [14, 2, 0, 3], hp: 25, m: 25, armorX: 1.5, weaponX: 0.5, cp: 0, fuel: 1 },
+  { n: 'Battleship', s: 10, c: [40, 10, 4, 4], hp: 200, m: 140, req: { a: 4 }, cp: 8, fuel: 8 },
+  { n: 'Dreadnought', s: 13, c: [70, 16, 8, 8], hp: 380, m: 230, req: { a: 7, p: 5 }, cp: 14, fuel: 14 },
 ];
 // Hull indexes from smallest to largest, for listing designs.
 const HULL_ORDER = [0, 3, 1, 2, 4, 5];
@@ -87,12 +88,28 @@ const CLASS_NAMES = [
   'Vanguard', 'Spectre', 'Cyclone', 'Gorgon', 'Pike', 'Mantis', 'Rampart', 'Scythe', 'Drake', 'Nomad',
 ];
 
+// Fuel. Every ship carries FUEL_MONTHS of fuel for its hull (see HULLS fuel) and a fleet shares
+// its ships' fuel. A fleet burns a month's worth for every month it ends away from your worlds,
+// and refuels completely at one of them; with none left it can't move until refuelled (a
+// Refuelling boom in the same place can do that). Logistics research cuts fuel use.
+const FUEL_MONTHS = 9;
+const FUEL_PER_LEVEL = 0.05; // fuel use -5% per Logistics level...
+const FUEL_TECH_MAX = 0.4; // ...up to -40%
+const FUEL_REGULATOR = 0.25; // Drive regulator: that ship burns this much less (only one counts)
+const FUEL_SKIM = 1.5; // Gas skimmer: makes this x its hull's fuel use a month, parked at any world
+const FUEL_SCOOP = 1; // Ramscoop: makes this much fuel a month while moving (a scout's whole use)
+const FUEL_BOOM_RESERVE = 2; // a refuelling fleet keeps enough fuel to get home, and at least this many months
+const FUEL_LOW = 2; // warn when a fleet away from your worlds has this many months left
+const HOME_REACH = 100; // ly: homeworlds are placed with at least HOME_NEIGHBOURS stars this close
+const HOME_NEIGHBOURS = 2;
+const STRANDED_EVADE = 0.25; // a fleet out of fuel keeps this share of its evasion in battle
+
 // Ship parts. m = mass; req = tech needed (see FLD); ic = icon colour; cat = icon placement
 // (eng near the tail, wpn near the nose, the rest in the middle). Stats:
 //   th = engine thrust; dmg + kind = weapon damage ('b' beam, 'mi' missile, 'ra' railgun-type:
 //   shields blunt beams, jammers blunt missiles, railgun-types ignore both); hp = armor;
 //   sh = shield strength; jm = jammer strength; ck = cloak strength; col = colonists (k);
-//   ns = scanner strength.
+//   ns = scanner strength; fuel parts: see the end of the list.
 const PARTS = {
   none: { n: 'Empty', c: [0, 0, 0, 0] },
   eng: { n: 'Engine', th: 40, m: 5, c: [3, 1, 0, 0], ic: '#f6ad55', cat: 'eng' },
@@ -118,10 +135,28 @@ const PARTS = {
   hab: { n: 'Habitat module', col: 50, m: 10, c: [12, 1, 0, 2], req: { e: 3 }, ic: '#2ecc71' },
   scan: { n: 'Scanner', ns: 1, m: 2, c: [3, 0, 0, 1], ic: '#4fd1c5' },
   scan2: { n: 'Advanced scanner', ns: 2, m: 3, c: [8, 0, 0, 1], req: { s: 4 }, ic: '#00cec9' },
+  // Fuel parts (Logistics). Tanks are built to fit the hull: their mass (mX x the hull's mass),
+  // cost (c x hull mass / 30) and capacity (fuelX months of the hull's fuel use) scale with it.
+  tank: { n: 'Fuel tank', fuelX: 2, mX: 0.08, c: [2, 1, 0, 0], req: { l: 1 }, ic: '#fdcb6e' },
+  tank2: { n: 'Large fuel tank', fuelX: 5, mX: 0.15, c: [4, 2, 0, 1], req: { l: 4 }, ic: '#e1b12c' },
+  reg: { n: 'Drive regulator', regX: FUEL_REGULATOR, m: 3, c: [6, 0, 1, 1], req: { l: 2 }, ic: '#81ecec' },
+  boom: { n: 'Refuelling boom', boom: 1, m: 6, c: [10, 2, 0, 1], req: { l: 3 }, ic: '#ffeaa7' },
+  skim: { n: 'Gas skimmer', skimX: FUEL_SKIM, m: 5, c: [12, 1, 1, 1], req: { l: 6 }, ic: '#55efc4' },
+  scoop: { n: 'Ramscoop', scoop: FUEL_SCOOP, m: 4, c: [18, 1, 2, 2], req: { l: 8 }, ic: '#fab1a0' },
 };
 
-// What a part does, e.g. "Railgun (22 dmg, ignores shields and jammers, mass 9)".
-function partLabel(k) {
+// Mass and cost of part k fitted to hull h (most parts are the same on any hull; fuel tanks scale).
+const partMass = (k, h) => {
+  const x = PARTS[k];
+  return x.mX ? Math.max(1, Math.round(HULLS[h].m * x.mX)) : x.m || 0;
+};
+const partCost = (k, h) => {
+  const x = PARTS[k];
+  return x.mX ? x.c.map(v => Math.round(v * Math.max(1, HULLS[h].m / 30) * 10) / 10) : x.c;
+};
+
+// What a part does on hull h, e.g. "Railgun (22 dmg, ignores shields and jammers, mass 9)".
+function partLabel(k, h = 0) {
   const x = PARTS[k];
   if (k == 'none') return x.n;
   const bits = [];
@@ -133,7 +168,12 @@ function partLabel(k) {
   if (x.ck) bits.push('stealth' + (x.ck > 1 ? ' x' + x.ck : ''));
   if (x.col) bits.push(x.col + 'k colonists');
   if (x.ns) bits.push('scanner strength ' + x.ns + ', stacking gives diminishing range');
-  bits.push('mass ' + x.m);
+  if (x.fuelX) bits.push(`+${x.fuelX * HULLS[h].fuel} fuel, ${x.fuelX} months for this hull`);
+  if (x.regX) bits.push(`this ship burns ${Math.round(x.regX * 100)}% less fuel, one per ship`);
+  if (x.boom) bits.push('refuels your other fleets in the same place');
+  if (x.skimX) bits.push(`makes ${x.skimX * HULLS[h].fuel} fuel a month while parked at any world`);
+  if (x.scoop) bits.push(`makes ${x.scoop} fuel a month while moving`);
+  bits.push('mass ' + partMass(k, h));
   return `${x.n} (${bits.join(', ')})`;
 }
 
@@ -249,7 +289,7 @@ const FLD_INFO = {
   a: 'Ship and defense armor +12% per level. Unlocks better armor, shields and deflectors, tougher defenses, and the Battleship and Dreadnought hulls.',
   e: 'Goods output +8% per level on every world. Unlocks the Habitat module (50k colonists).',
   s: 'Planetary scanner range +5% and fleet scanner range +15 ly per level; each level cuts enemy stealth by 5% and widens fleet scanners’ full-detail zone. Unlocks better scanners; from Penetrating scanners (level 5), worlds can be surveyed from a distance.',
-  l: `Fleet command: each level raises your command point limit by ${CP_PER_LEVEL}, so you can field more and bigger ships. (The limit starts at ${CP_BASE}, plus ${CP_PER_WORLD} per world you hold and 1 per ${CP_FACTORIES} factories.)`,
+  l: `Fleet command and fuel: each level raises your command point limit by ${CP_PER_LEVEL}, so you can field more and bigger ships (the limit starts at ${CP_BASE}, plus ${CP_PER_WORLD} per world you hold and 1 per ${CP_FACTORIES} factories), and cuts fuel use by ${FUEL_PER_LEVEL * 100}% (up to ${FUEL_TECH_MAX * 100}%). Unlocks fuel tanks (1), drive regulators (2), refuelling booms (3), large fuel tanks (4), gas skimmers (6) and ramscoops (8).`,
   c: 'Cloaks give +4% more stealth per level. Unlocks jammers (1), cloaks (2), blackout jammers (4) and phase cloaks (5).',
 };
 

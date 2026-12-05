@@ -5,8 +5,8 @@ function endTurn() {
   G.ev = [];
 
   // Auto-scouts: first fly (passively) to the world they start exploring from; from there,
-  // scanning actively, visit unsurveyed worlds one after another, always the nearest to where
-  // the scout is now (so it works outward through its neighbourhood rather than jumping back
+  // scanning actively, visit unsurveyed worlds one after another (within fuel range), always
+  // the nearest to where the scout is now (so it works outward through its neighbourhood rather than jumping back
   // toward its start). Worlds known to belong to a rival are skipped (unarmed ships don't
   // linger there).
   G.fl
@@ -19,13 +19,27 @@ function endTurn() {
         f.scan = 'active';
       }
       const todo = G.pl.filter(p => !surveyed(p) && p.o != 0 && !(p.k && p.k.o > 0) && !G.fl.some(g => g.o == 0 && g.dest == p.id));
-      const t = todo.sort((a, b) => dist(a, f) - dist(b, f))[0];
+      // Only worlds it has the fuel to reach and get home from; when there are none, it goes
+      // home to refuel, and stops once nothing is in reach even from home.
+      const t = todo.filter(p => fuelReach(f, p, true)).sort((a, b) => dist(a, f) - dist(b, f))[0];
+      const atHome = G.pl[f.at].o == 0;
+      const home = nearestOwn(0, f);
       if (t) f.dest = t.id;
-      else {
+      else if (todo.length && !atHome && home) {
+        f.dest = home.id;
+        evt('automove', `${fname(f)} is returning to ${home.n} to refuel before scouting further.`, home.id, f.id);
+      } else {
         setAuto(f, null);
-        evt('move', fname(f) + ' has finished auto-scouting and switched to passive scanning.', f.at, f.id);
+        evt('move', fname(f) + (todo.length ? ' has scouted every world within its fuel range and switched to passive scanning.' : ' has finished auto-scouting and switched to passive scanning.'), f.at, f.id);
       }
     });
+
+  // Auto-rescue: your tenders (unarmed fleets with a refuelling boom) fly out to refuel your
+  // fleets that are stranded or nearly out of fuel, then come home (see tenderRescue). A tender
+  // you've sent somewhere yourself waits until it's idle again.
+  G.fl
+    .filter(f => f.o == 0 && !moving(f) && !f.scrap && f.auto == null && !f.ic && autoRescue(f))
+    .forEach(tenderRescue);
 
   // Auto-intercept. Two modes (f.ic.mode):
   //   'fleet': chase the nearest enemy fleet you can see within range of the fleet itself (the
@@ -38,6 +52,16 @@ function endTurn() {
     .forEach(f => {
       const ic = f.ic;
       const centre = icCentre(f);
+      // Low on fuel away from home: break off and go back to refuel (the order stays, so it
+      // carries on intercepting once refuelled).
+      const home = !(f.at != null && G.pl[f.at].o == f.o) && nearestOwn(f.o, f);
+      if (home && fs(f).months <= fuelMonths(f, home) + 1) {
+        if (f.tgt != null || f.dest != home.id) {
+          if (f.o == 0) evt('move', `${fname(f)} is low on fuel, so it broke off to refuel at ${home.n}.`, home.id, f.id);
+          Object.assign(f, { tgt: null, dest: home.id, wp: null });
+        }
+        return;
+      }
       const foe = G.fl
         .filter(e => e.o != f.o && detFleet(e, f.o) > 0 && dist(e, centre) <= ic.r)
         .sort((a, b) => dist(a, f) - dist(b, f))[0];
@@ -157,11 +181,13 @@ function endTurn() {
           else if (it.t == 'def') p.def = (p.def || 0) + 1;
           else if (it.t == 'scan') p.sc = it.lv;
           else {
-            // Colony ships always form their own fleet. Your new warships head for your rally
+            // Colony ships and scouts always form their own fleet. Your new warships head for your rally
             // point, if you've set one (see G.rally), in a fleet of their own.
             p.pop -= colonists;
-            const rally = o == 0 && G.rally != null && G.rally != p.id && G.pl[G.rally].o == 0 && !colonists && ds(P, P.ds[it.d]).atk > 0;
-            const nf = addFleet(o, p.id, { [it.d]: 1 }, colonists > 0 || rally);
+            const armed = ds(P, P.ds[it.d]).atk > 0;
+            const rally = o == 0 && G.rally != null && G.rally != p.id && G.pl[G.rally].o == 0 && !colonists && armed;
+            // Unarmed ships (scouts) launch on their own too, rather than joining a warfleet.
+            const nf = addFleet(o, p.id, { [it.d]: 1 }, colonists > 0 || rally || !armed);
             if (rally) Object.assign(nf, { dest: G.rally, rallying: true });
             if (o == 0) evt('built', it.l + ' completed at ' + p.n + ' (in ' + fname(nf) + ')' + (rally ? `, heading for the rally point at ${G.pl[G.rally].n}` : '') + '.', p.id, nf.id);
           }
@@ -216,10 +242,13 @@ function endTurn() {
   // Move fleets toward their destinations; interceptors move last so they chase where their
   // target ended up. A planet destination puts the fleet "at" that planet; a point in space
   // leaves it in deep space; reaching an intercept target puts it right on top of that fleet.
+  // Fleets out of fuel can't move (see fuelTurn).
   const order = [...G.fl.filter(f => f.tgt == null), ...G.fl.filter(f => f.tgt != null)];
+  G.fl.forEach(f => (f.moved = false));
   order.forEach(f => {
     const t = target(f);
-    if (!t) return;
+    if (!t || outOfFuel(f)) return;
+    f.moved = true;
     f.bomb = false; // leaving a world ends any bombardment of it
     f.inv = false;
     const s = fs(f).spd;
@@ -278,6 +307,7 @@ function endTurn() {
   G.fl.forEach(f => {
     if (f.bomb && (f.at == null || G.pl[f.at].o < 0 || G.pl[f.at].o == f.o)) f.bomb = false;
   });
+  fuelTurn();
 
   // Scrapping: fleets ordered to scrap are dismantled once idle at one of their owner's worlds.
   G.fl
@@ -351,4 +381,74 @@ function endTurn() {
   if (!G.over) G.drawer = 'rep'; // the new month's report opens in the right panel
   saveGame(AUTOSAVE); // keep the latest turn (errors, e.g. storage full, are ignored here)
   render();
+}
+
+// Fuel at the end of the month (after moving and battles). A fleet at one of its owner's worlds
+// refuels completely; anywhere else it burns a month's fuel, less what its gas skimmers make
+// while parked at a world or its ramscoops make while moving. Then fleets with refuelling booms
+// top up their owner's other fleets in the same place, keeping enough to get home (at least
+// FUEL_BOOM_RESERVE months) for themselves. Your fleets running low or out of fuel are reported.
+function fuelTurn() {
+  const atHome = f => f.at != null && G.pl[f.at].o == f.o;
+  G.fl.forEach(f => {
+    const s = fs(f);
+    if (!s.fuelCap) return;
+    if (atHome(f)) {
+      f.fuel = 1;
+      return;
+    }
+    const make = (f.at != null && !f.moved ? s.skim : 0) + (f.moved ? s.scoop : 0);
+    f.fuel = Math.max(0, Math.min(1, (s.fuel - s.fuelUse + make) / s.fuelCap));
+  });
+  // Refuelling booms.
+  G.fl
+    .filter(f => fs(f).boom > 0)
+    .forEach(t => {
+      const here = g => g != t && g.o == t.o && (t.at != null ? g.at == t.at : g.at == null && dist(g, t) <= SAME_PLACE);
+      G.fl
+        .filter(here)
+        .sort((a, b) => fs(a).months - fs(b).months)
+        .forEach(g => {
+          const ts = fs(t);
+          const gs = fs(g);
+          const home = nearestOwn(t.o, t);
+          const keep = Math.max(FUEL_BOOM_RESERVE, home ? fuelMonths(t, home) + 1 : FUEL_BOOM_RESERVE);
+          const spare = ts.fuel - keep * ts.fuelUse;
+          const need = gs.fuelCap - gs.fuel;
+          const give = Math.min(spare, need);
+          if (give <= 1e-6) return;
+          t.fuel = (ts.fuel - give) / ts.fuelCap;
+          const was = outOfFuel(g);
+          g.fuel = (gs.fuel + give) / gs.fuelCap;
+          if (g.o == 0 && was) evt('move', `${fname(t)} refuelled ${fname(g)}, which can move again.`, nearestPlanet(g).id, g.id);
+        });
+    });
+  // Reports for your fleets: out of fuel (once), or low with only a month to spare before home is
+  // out of reach (once, until refuelled).
+  G.fl
+    .filter(f => f.o == 0)
+    .forEach(f => {
+      const s = fs(f);
+      if (!s.fuelCap || atHome(f) || fuelShare(f) >= 1) {
+        f.dry = f.lowWarned = false;
+        return;
+      }
+      const near = nearestPlanet(f).id;
+      if (outOfFuel(f)) {
+        if (!f.dry) evt('warn', `${fname(f)} has run out of fuel and can't move. A fleet with a refuelling boom can refuel it where it is.`, near, f.id);
+        f.dry = true;
+        return;
+      }
+      f.dry = false;
+      const home = nearestOwn(0, f);
+      const toHome = home ? Math.ceil(dist(f, home) / s.spd - 1e-9) : Infinity;
+      const dest = f.dest != null ? G.pl[f.dest] : null;
+      const goingHome = dest && dest.o == 0 && Math.ceil(dist(f, dest) / s.spd - 1e-9) <= s.months + 1e-9;
+      if (!goingHome && s.months <= Math.max(FUEL_LOW, toHome + 1) && !f.lowWarned) {
+        f.lowWarned = true;
+        const m = Math.floor(s.months + 1e-9);
+        evt('warn', `${fname(f)} is low on fuel: ${m} month${m == 1 ? '' : 's'} left` + (home ? `, and your nearest world, ${home.n}, is ${toHome} month${toHome == 1 ? '' : 's'} away.` : '.'), near, f.id);
+      }
+      if (s.months > Math.max(FUEL_LOW, toHome + 1) + 1) f.lowWarned = false;
+    });
 }
