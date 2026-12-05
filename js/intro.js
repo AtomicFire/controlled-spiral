@@ -496,7 +496,12 @@ function introHelp(back) {
         'The <b>Scan coverage (intel)</b> map layer (under Layers) shows, fading in and out, everywhere you can see, and in <b style="color:var(--bad)">red</b> how far your rivals can probably see, estimated from what you know of their worlds, fleets and Scanners tech.</p>',
       ILLO.scan
     ) +
-    sec('Territory', '<p>Each world claims the space around it, and nearby worlds merge into larger regions, shown with dotted borders.</p>', ILLO.territory) +
+    sec(
+      'Territory',
+      '<p>Each world claims the space around it, and nearby worlds merge into larger regions, shown with dotted borders. ' +
+        'Zoomed out, each empire\u2019s name lies along its territory, just outside the border.</p>',
+      ILLO.territory
+    ) +
     sec(
       'Combat',
       '<p>Fleets from rival empires fight when they meet. Small ships evade more fire, and so do ships faster than the enemy fleet (slower ones evade less; speed doesn\u2019t help against planetary defenses); fleets out of fuel lose most of their evasion. Shields weaken beams, and jammers weaken missiles. ' +
@@ -507,7 +512,7 @@ function introHelp(back) {
     ) +
     sec(
       'Controls',
-      '<p>Drag to pan; scroll or pinch to zoom. Click a world or fleet on the map or in the list on the left to select it; its details and actions ' +
+      '<p>Drag to pan; scroll or pinch to zoom, from the whole galaxy down to a world and its neighbours. Click a world or fleet on the map or in the list on the left to select it; its details and actions ' +
         'appear in the panel on the right. Click empty space or press <b>Esc</b> to deselect.</p>' +
         '<p>With one of your fleets selected, <b>right-click</b> a world or a point in space to send it there, or hold <b>Shift</b> to preview the course and click to confirm. ' +
         '<b>Ctrl+right-click</b> more worlds to add waypoints, and turn on <b>Patrol</b> in its orders to loop the route. ' +
