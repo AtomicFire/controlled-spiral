@@ -62,14 +62,28 @@ function introTitle() {
 }
 
 // The title screen's galaxy: drawn once face-on into a large sprite, then shown tilted and
-// turning slowly. Layers, back to front: a blue haze along two spiral arms, dark dust lanes on
-// the inner edge of each arm, thousands of stars (blue-white in the arms, warmer in the
-// central bulge), a few pink star-forming regions, and a bright core. No worlds.
+// turning slowly. It uses the same shapes as the game (see makeGal and shapePoint): a random
+// one, or the one last picked on the setup screen. Layers, back to front: a haze along the
+// arms (or ring, bar, clumps), dark dust lanes on the inner edge of each arm, thousands of stars
+// (blue-white in the arms, warmer in the middle), pink star-forming regions, and a bright
+// bulge drawn separately so it stays round. No worlds.
 let PREVIEW = null;
 // How flat the disc looks: sin(viewing angle above its plane). 0.36 is about 21 degrees, a
 // fairly edge-on view (0.5 would be 30 degrees, 1 face-on).
 const PREVIEW_FLATTEN = 0.36;
-function galaxyPreviewSprite() {
+// Shapes the title screen picks from at random (clusters isn't a real kind of galaxy).
+const TITLE_SHAPES = ['spiral', 'spiral3', 'spiral4', 'barred', 'flocculent', 'lenticular', 'elliptical', 'ring', 'irregular', 'interacting'];
+// How each shape looks on the title screen: bulge size (0 = none), a faint halo around it,
+// glow in the middle, and whether it has pink star-forming regions (old, smooth galaxies don't).
+const PREVIEW_LOOK = {
+  spiral3: { glow: 0.7 }, spiral4: { glow: 0.7 },
+  barred: { bulge: 0.4, glow: 0.4 }, flocculent: { bulge: 0.8 }, interacting: { bulge: 0.75 },
+  lenticular: { bulge: 1.5, glow: 1.3, knots: false },
+  elliptical: { bulge: 1.4, halo: 2.8, glow: 0.4, knots: false },
+  ring: { bulge: 0.45, glow: 0.25 },
+  irregular: { bulge: 0, glow: 0.2 },
+};
+function galaxyPreviewSprite(M) {
   const S = 900;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
@@ -78,12 +92,18 @@ function galaxyPreviewSprite() {
   const rMax = S / 2 - 24;
   const rnd = Math.random;
   const noise = () => rnd() + rnd() + rnd() - 1.5; // roughly bell-shaped, -1.5..1.5
-  const turns = 0.62 + rnd() * 0.2;
-  // A point on an arm: t = 0 near the core, 1 at the tip; spread = how far it strays.
-  const armPoint = (arm, t, spread) => {
-    const r = rMax * (0.12 + 0.88 * t) + noise() * rMax * 0.035 * spread;
-    const a = arm * Math.PI + t * turns * 2 * Math.PI + noise() * (0.22 - 0.1 * t) * spread;
-    return [Math.cos(a) * r, Math.sin(a) * r];
+  const look = { bulge: 1, glow: 1, knots: true, ...PREVIEW_LOOK[M.shape] };
+  const sample = () => {
+    const p = shapePoint(M, rnd);
+    return { ...p, x: p.x * rMax, y: p.y * rMax };
+  };
+  // A sample from the galaxy's structure (not its bulge or smooth disc), if it has any.
+  const lumpy = () => {
+    for (let i = 0; i < 30; i++) {
+      const p = sample();
+      if (p.part != 'bulge' && p.part != 'disc') return p;
+    }
+    return null;
   };
   const blob = (x, y, r, col, a) => {
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
@@ -92,64 +112,80 @@ function galaxyPreviewSprite() {
     g.fillStyle = gr;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   };
+  const S0 = M.shift || { x: 0, y: 0 };
+  const cx = S0.x * rMax;
+  const cy = S0.y * rMax;
 
-  // Arm haze: warm near the core, shading to blue further out, so the arms blend into the bulge.
+  // Haze: warm near the core, shading to blue further out, so the structure blends into the bulge.
   g.globalCompositeOperation = 'lighter';
   const warmth = t => {
     const k = Math.min(1, t / 0.45);
     return [255 - 135 * k, 215 - 75 * k, 175 + 80 * k].map(Math.round).join(',');
   };
   for (let i = 0; i < 1000; i++) {
-    const t = Math.pow(rnd(), 0.85);
-    const [x, y] = armPoint(i % 2, t, 1.3);
-    blob(x, y, 30 + 14 * (1 - t), warmth(t), 0.045);
+    const p = sample();
+    if (p.part == 'bulge') continue;
+    const smooth = p.part == 'disc';
+    blob(p.x, p.y, 30 + 14 * (1 - p.r), warmth(p.r), smooth ? 0.035 : 0.045);
   }
   // A broad inner glow bridging the bulge and the start of the arms.
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 160 * look.glow; i++) {
     const r = rMax * 0.3 * Math.sqrt(rnd());
     const a = rnd() * Math.PI * 2;
-    blob(Math.cos(a) * r, Math.sin(a) * r, 46, '255,215,180', 0.035);
+    blob(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 46, '255,215,180', 0.035);
   }
   // Disc glow.
-  const disc = g.createRadialGradient(0, 0, 0, 0, 0, rMax);
-  disc.addColorStop(0, 'rgba(255,225,185,0.3)');
-  disc.addColorStop(0.2, 'rgba(255,205,165,0.16)');
-  disc.addColorStop(0.45, 'rgba(160,150,255,0.07)');
+  const gk = Math.min(1, look.glow);
+  const disc = g.createRadialGradient(cx, cy, 0, cx, cy, rMax);
+  disc.addColorStop(0, `rgba(255,225,185,${0.3 * gk})`);
+  disc.addColorStop(0.2, `rgba(255,205,165,${0.16 * gk})`);
+  disc.addColorStop(0.45, `rgba(160,150,255,${0.07 * gk})`);
   disc.addColorStop(1, 'rgba(80,90,200,0)');
   g.fillStyle = disc;
   g.fillRect(-rMax, -rMax, rMax * 2, rMax * 2);
 
   // Dust lanes: darken a thin band just inside each arm.
-  g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 700; i++) {
-    const t = 0.08 + rnd() * 0.8;
-    const arm = i % 2;
-    const r = rMax * (0.12 + 0.88 * t) - rMax * 0.03;
-    const a = arm * Math.PI + t * turns * 2 * Math.PI - 0.06 + noise() * 0.03;
-    blob(Math.cos(a) * r, Math.sin(a) * r, 9 + 6 * t, '0,0,0', 0.09);
+  const arms = armCount(M);
+  if (arms) {
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 700; i++) {
+      const t = 0.08 + rnd() * 0.8;
+      const [x, y] = armXY(M, i % arms, t, -0.03, -0.06 + noise() * 0.03);
+      blob(x * rMax, y * rMax, 9 + 6 * t, '0,0,0', 0.09);
+    }
   }
 
-  // Stars.
+  // Stars (the bulge's are in its own sprite).
   g.globalCompositeOperation = 'lighter';
   const star = (x, y, size, col, a) => {
     g.fillStyle = `rgba(${col},${a})`;
     g.fillRect(x - size / 2, y - size / 2, size, size);
   };
-  for (let i = 0; i < 5200; i++) {
-    const [x, y] = armPoint(i % 2, Math.pow(rnd(), 0.8), 0.9);
+  for (let i = 0; i < 7400; i++) {
+    const p = sample();
+    if (p.part == 'bulge') continue;
+    if (p.part == 'disc') {
+      star(p.x, p.y, 0.6 + rnd() * 0.6, '200,205,240', 0.12 + rnd() * 0.3);
+      continue;
+    }
     const bright = rnd() < 0.06;
-    star(x, y, bright ? 1.8 : 0.6 + rnd() * 0.8, rnd() < 0.8 ? '205,215,255' : '255,240,220', bright ? 0.9 : 0.25 + rnd() * 0.5);
+    const col = p.part == 'bar' || p.part == 'companion' ? '255,228,190' : rnd() < 0.8 ? '205,215,255' : '255,240,220';
+    star(p.x, p.y, bright ? 1.8 : 0.6 + rnd() * 0.8, col, bright ? 0.9 : 0.25 + rnd() * 0.5);
   }
-  for (let i = 0; i < 2200; i++) {
-    // Scattered disc stars between the arms.
-    const r = rMax * Math.pow(rnd(), 0.6);
-    const a = rnd() * Math.PI * 2;
-    star(Math.cos(a) * r, Math.sin(a) * r, 0.6 + rnd() * 0.6, '200,205,240', 0.12 + rnd() * 0.3);
+  // A thin scattering of disc stars between the arms.
+  if (arms) {
+    for (let i = 0; i < 1500; i++) {
+      const r = rMax * (M.main || 1) * Math.pow(rnd(), 0.6);
+      const a = rnd() * Math.PI * 2;
+      star(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0.6 + rnd() * 0.6, '200,205,240', 0.12 + rnd() * 0.3);
+    }
   }
-  // Star-forming regions: small pink knots along the arms.
-  for (let i = 0; i < 60; i++) {
-    const [x, y] = armPoint(i % 2, 0.2 + rnd() * 0.7, 0.6);
-    blob(x, y, 4 + rnd() * 5, '255,120,175', 0.35);
+  // Star-forming regions: small pink knots along the arms (or ring, or clumps).
+  if (look.knots) {
+    for (let i = 0; i < 60; i++) {
+      const p = lumpy();
+      if (p && p.r > 0.15) blob(p.x, p.y, 4 + rnd() * 5, '255,120,175', 0.35);
+    }
   }
   return cv;
 }
@@ -184,6 +220,8 @@ function bulgeSprite() {
 }
 
 function startPreview() {
+  // The galaxy shown: the shape picked on the setup screen (if any), otherwise a random one.
+  const want = INTRO.shapePicked && TITLE_SHAPES.includes(INTRO.shape) ? INTRO.shape : PREVIEW ? PREVIEW.M.shape : TITLE_SHAPES[Math.floor(Math.random() * TITLE_SHAPES.length)];
   if (!PREVIEW) {
     // A fixed starfield to sit behind it.
     const stars = document.createElement('canvas');
@@ -195,7 +233,11 @@ function startPreview() {
       const s = Math.random() < 0.88 ? 1 : 1.6;
       sg.fillRect(Math.random() * 1024, Math.random() * 1024, s, s);
     }
-    PREVIEW = { sprite: galaxyPreviewSprite(), bulge: bulgeSprite(), stars, running: false };
+    PREVIEW = { bulge: bulgeSprite(), stars, running: false };
+  }
+  if (!PREVIEW.M || PREVIEW.M.shape != want) {
+    PREVIEW.M = makeGal(want, Math.random);
+    PREVIEW.sprite = galaxyPreviewSprite(PREVIEW.M);
   }
   if (PREVIEW.running) return;
   PREVIEW.running = true;
@@ -219,14 +261,33 @@ function startPreview() {
     x.save();
     x.translate(r.width / 2, r.height / 2);
     x.rotate(-0.26); // the disc's long axis tipped about 15 degrees on screen
+    const spin = now / 60000; // turning once a minute
     x.save();
     x.scale(1, PREVIEW_FLATTEN); // the disc, seen at a low angle
-    x.rotate(now / 60000); // turning once a minute
+    x.rotate(spin);
     x.drawImage(PREVIEW.sprite, -size / 2, -size / 2, size, size);
     x.restore();
-    const b = size * 0.4; // the bulge: only slightly flattened
+    // Bulges, only slightly flattened: where galaxy point (gx, gy) is on screen as the disc turns.
+    const M = PREVIEW.M;
+    const look = { bulge: 1, ...PREVIEW_LOOK[M.shape] };
+    const unit = (size * (900 / 2 - 24)) / 900; // pixels per galaxy radius
+    const bulgeAt = (gx, gy, k) => {
+      if (!k) return;
+      const px = (gx * Math.cos(spin) - gy * Math.sin(spin)) * unit;
+      const py = (gx * Math.sin(spin) + gy * Math.cos(spin)) * unit * PREVIEW_FLATTEN;
+      const b = size * 0.4 * k;
+      const h = b * (M.shape == 'elliptical' ? 0.72 : 0.8);
+      x.drawImage(PREVIEW.bulge, px - b / 2, py - h / 2, b, h);
+    };
     x.globalCompositeOperation = 'lighter';
-    x.drawImage(PREVIEW.bulge, -b / 2, (-b * 0.8) / 2, b, b * 0.8);
+    const S0 = M.shift || { x: 0, y: 0 };
+    if (look.halo) {
+      x.globalAlpha = 0.35;
+      bulgeAt(S0.x, S0.y, look.halo);
+      x.globalAlpha = 1;
+    }
+    bulgeAt(S0.x, S0.y, look.bulge);
+    if (M.comp) bulgeAt(M.comp.x + S0.x, M.comp.y + S0.y, 0.3); // the companion
     x.globalCompositeOperation = 'source-over';
     x.restore();
     requestAnimationFrame(frame);
@@ -376,7 +437,7 @@ function introHelp(back) {
     sec(
       'Winning',
       '<p>By default, control half the worlds in the galaxy, or be the last empire left with worlds or colony ships.</p>' +
-        '<p>The setup screen sets the galaxy\u2019s size, shape (spiral, ring, clusters or elliptical), number of rivals (one to four) and their difficulty, ' +
+        '<p>The setup screen sets the galaxy\u2019s size (slider or typed number), shape (spirals with two to four arms, barred, flocculent, lenticular, elliptical, ring, irregular, an interacting pair, or clusters), number of rivals (one to four) and their difficulty, ' +
         'and other ways to win: a different share of the worlds, last empire standing, or the highest score at a set date ' +
         '(score counts worlds, people, tech levels and warships). A <b>seed</b> makes the same galaxy every time with the same settings, ' +
         'so you can replay one or share it; the game menu shows each game\u2019s seed.</p>'

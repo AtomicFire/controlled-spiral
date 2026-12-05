@@ -150,10 +150,12 @@ function glowSprite() {
   const rMax = (GW / 2 - 40) * k;
   const tilt = (GH / 2 - 30) / (GW / 2 - 40);
   x.save();
-  x.translate(X(GW / 2), Y(GH / 2));
+  // The core sits in the middle (for an interacting pair, the middle of the main galaxy).
+  const [cx, cy] = GAL.shift ? galToMap(GAL.shift.x, GAL.shift.y) : [GW / 2, GH / 2];
+  x.translate(X(cx), Y(cy));
   x.scale(1, tilt);
-  // A bright core for spirals and ellipticals; rings and clusters have little in the middle.
-  const cs = { spiral: 1, elliptical: 1.25, ring: 0.2, clusters: 0.25 }[GAL.shape || 'spiral'] || 1;
+  // A bright core for spirals and ellipticals; rings, irregulars and clusters have little in the middle.
+  const cs = { spiral: 1, spiral3: 1, spiral4: 0.95, barred: 0.85, flocculent: 0.8, lenticular: 1.35, elliptical: 1.25, ring: 0.2, irregular: 0.2, interacting: 0.85, clusters: 0.25 }[GAL.shape || 'spiral'] || 1;
   const core = x.createRadialGradient(0, 0, 0, 0, 0, rMax * 1.05);
   core.addColorStop(0, `rgba(255,236,200,${(0.55 * cs).toFixed(3)})`);
   core.addColorStop(0.1, `rgba(255,214,170,${(0.3 * cs).toFixed(3)})`);
@@ -164,6 +166,24 @@ function glowSprite() {
   x.fillRect(-rMax * 1.05, -rMax * 1.05, rMax * 2.1, rMax * 2.1);
   x.restore();
   x.globalCompositeOperation = 'lighter';
+  // Soft warm glow of radius r (galaxy radii) around galaxy point (gx, gy), squashed by sy.
+  const glow = (gx, gy, r, a, sy = 1, rot = 0) => {
+    const [mx, my] = galToMap(gx, gy);
+    x.save();
+    x.translate(X(mx), Y(my));
+    x.scale(1, tilt);
+    x.rotate(rot);
+    x.scale(1, sy);
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, r * rMax);
+    g.addColorStop(0, `rgba(255,226,190,${a})`);
+    g.addColorStop(1, 'rgba(255,214,170,0)');
+    x.fillStyle = g;
+    x.fillRect(-r * rMax, -r * rMax, r * rMax * 2, r * rMax * 2);
+    x.restore();
+  };
+  if (GAL.bar) glow(0, 0, GAL.bar * 1.15, 0.28, 0.22, GAL.rot); // the bar
+  if (GAL.comp) glow(GAL.comp.x + GAL.shift.x, GAL.comp.y + GAL.shift.y, GAL.comp.r * 1.8, 0.4); // the companion's core
+  if (GAL.clumps) GAL.clumps.forEach(c => glow(c.x, c.y, c.r * 1.2, 0.13)); // irregular clumps
   const haze = 58 * k;
   for (const p of G.pl) {
     const g = x.createRadialGradient(X(p.x), Y(p.y), 0, X(p.x), Y(p.y), haze);

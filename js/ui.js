@@ -1374,7 +1374,10 @@ document.addEventListener('input', e => {
     }
   } else if (['gshape', 'nriv', 'gwin', 'gseed', 'gdiff'].includes(t.id)) {
     // Setup screen galaxy options.
-    if (t.id == 'gshape') INTRO.shape = t.value;
+    if (t.id == 'gshape') {
+      INTRO.shape = t.value;
+      INTRO.shapePicked = true; // the title screen's galaxy follows it
+    }
     if (t.id == 'nriv') INTRO.rivals = +t.value;
     if (t.id == 'gwin') INTRO.win = t.value;
     if (t.id == 'gdiff') INTRO.diff = t.value;

@@ -285,10 +285,17 @@ const MAX_RIVALS = 4; // computer rivals a game can have (NAMEP and COL have one
 const DEFAULT_RIVALS = 2;
 // Galaxy shapes for the setup screen (see galaxyPoint in state.js).
 const GALAXY_SHAPES = [
-  ['spiral', 'Spiral', 'Two spiral arms around a bright core'],
-  ['ring', 'Ring', 'A wide ring of stars around an empty middle'],
-  ['clusters', 'Clusters', 'Separate star clusters with gaps between them'],
+  ['spiral', 'Two-arm spiral', 'A grand-design spiral: two long arms around a bright core'],
+  ['spiral3', 'Three-arm spiral', 'Three spiral arms around a bright core'],
+  ['spiral4', 'Four-arm spiral', 'Four closer-packed spiral arms around a bright core'],
+  ['barred', 'Barred spiral', 'A straight bar of stars through the core, with an arm trailing from each end, like the Milky Way'],
+  ['flocculent', 'Flocculent spiral', 'Patchy, broken arm segments instead of long arms'],
+  ['lenticular', 'Lenticular', 'A big bright core in a smooth disc, with no arms'],
   ['elliptical', 'Elliptical', 'A dense oval swarm, thickest in the middle'],
+  ['ring', 'Ring', 'A wide ring of stars around an empty middle'],
+  ['irregular', 'Irregular', 'Lopsided clumps of stars with no clear centre'],
+  ['interacting', 'Interacting pair', 'A spiral with a small companion galaxy pulled in at the tip of one arm'],
+  ['clusters', 'Clusters', 'Separate star clusters with gaps between them'],
 ];
 // Computer difficulty: goods = the AI's production multiplier; attackAt = how strong (attack)
 // a fleet must be before it goes on the offensive, and from which month.

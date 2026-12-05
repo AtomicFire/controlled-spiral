@@ -452,36 +452,188 @@ function unlocksAt(k, lv) {
 
 // ---------- New game ----------
 
-// Galaxy shape, rolled once per game in newGame: the shape (see GALAXY_SHAPES), and for a
-// spiral its number of arms (2 reads best) and how far they wind; cluster centres for
-// clusters; and a random rotation so each game's galaxy faces a different way.
+// Galaxy shape, rolled once per game in newGame (see makeGal): the shape (see GALAXY_SHAPES),
+// how far spiral arms wind, a random rotation so each game's galaxy faces a different way, and
+// whatever else the shape needs (arms, bar, arm segments, clumps, companion, cluster centres).
 let GAL = { shape: 'spiral', arms: 2, turns: 1.1, rot: 0 };
 
-// A random point in the galaxy, by its shape. All shapes are viewed at the same slight tilt.
-function galaxyPoint() {
-  const rMax = GW / 2 - 40;
-  const tilt = (GH / 2 - 30) / rMax;
-  const noise = () => R() + R() + R() - 1.5;
-  const clamp = (v, max) => Math.max(20, Math.min(max - 20, Math.round(v)));
-  const at = (r, a) => [clamp(GW / 2 + r * Math.cos(a), GW), clamp(GH / 2 + r * Math.sin(a) * tilt, GH)];
-  if (GAL.shape == 'ring') {
-    // A broad ring from about half to the full radius, plus a few stars in the middle.
-    if (R() < 0.06) return at(rMax * 0.18 * Math.sqrt(R()), R() * 2 * Math.PI);
-    return at(rMax * (0.72 + noise() * 0.13), R() * 2 * Math.PI);
+// Shapes drawn with spiral arms (see armCurve), and shapes that look the same at any rotation.
+const ARMED_SHAPES = ['spiral', 'spiral3', 'spiral4', 'barred', 'flocculent', 'interacting'];
+const ROUND_SHAPES = ['ring', 'elliptical', 'clusters'];
+
+// A galaxy of the given shape, rolled with rnd (R in a game, Math.random for the title screen).
+// Shapes from before build 92 roll only turns and rot, so their seeded galaxies stay the same.
+function makeGal(shape, rnd) {
+  const turns = 0.6 + rnd() * 0.25;
+  const M = { shape, arms: 2, turns, rot: rnd() * 2 * Math.PI };
+  const noise = () => rnd() + rnd() + rnd() - 1.5;
+  if (shape == 'spiral3') Object.assign(M, { arms: 3, turns: turns * 0.75 });
+  if (shape == 'spiral4') Object.assign(M, { arms: 4, turns: turns * 0.6 });
+  // Barred: the bar's half-length (share of the radius); the arms start at its ends and wind less.
+  if (shape == 'barred') Object.assign(M, { bar: 0.26 + rnd() * 0.08, turns: 0.42 + rnd() * 0.18 });
+  // Flocculent: many short arm segments, all winding the same way.
+  if (shape == 'flocculent') {
+    M.turns = 0.45 + rnd() * 0.2;
+    M.segs = [...Array(11 + Math.floor(rnd() * 5))].map(() => ({ a0: rnd() * 2 * Math.PI, r0: 0.15 + rnd() * 0.65, len: 0.15 + rnd() * 0.25 }));
   }
+  // Irregular: clumps laid out along a wandering path, then centred and scaled to fit.
+  if (shape == 'irregular') {
+    let x = 0, y = 0, dir = rnd() * 2 * Math.PI;
+    const cl = [];
+    const n = 3 + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) {
+      cl.push({ x, y, r: 0.18 + rnd() * 0.17, w: 0.5 + rnd() });
+      dir += (rnd() - 0.5) * 1.6;
+      x += 0.35 * Math.cos(dir) + noise() * 0.05;
+      y += 0.35 * Math.sin(dir) + noise() * 0.05;
+    }
+    const W = cl.reduce((a, c) => a + c.w, 0);
+    const cx = cl.reduce((a, c) => a + c.x * c.w, 0) / W;
+    const cy = cl.reduce((a, c) => a + c.y * c.w, 0) / W;
+    const k = 1 / Math.max(1, ...cl.map(c => Math.hypot(c.x - cx, c.y - cy) + c.r * 1.3));
+    M.clumps = cl.map(c => ({ x: (c.x - cx) * k, y: (c.y - cy) * k, r: c.r * k, w: c.w }));
+    M.wsum = W;
+  }
+  // Interacting pair: a two-arm spiral (main = its radius) with a small companion beyond the tip
+  // of one arm; shift moves the pair so it sits in the middle.
+  if (shape == 'interacting') {
+    M.turns = 0.55 + rnd() * 0.15;
+    M.main = 0.7;
+    const ae = M.turns * 2 * Math.PI;
+    const cx = M.main * 1.25 * Math.cos(ae);
+    const cy = M.main * 1.25 * Math.sin(ae);
+    Object.assign(M, { comp: { x: cx, y: cy, r: 0.16 }, shift: { x: -cx * 0.3, y: -cy * 0.3 } });
+  }
+  return M;
+}
+
+// Number of arms (or arm segments) in galaxy M, for drawing along them.
+const armCount = M => (!ARMED_SHAPES.includes(M.shape) ? 0 : M.segs ? M.segs.length : M.arms);
+
+// The middle of arm i of galaxy M at t (0 = inner end, 1 = tip), as [radius, angle], before
+// any shift or rotation. Radii are shares of the galaxy's radius.
+function armCurve(M, i, t) {
+  const TAU = 2 * Math.PI;
+  if (M.segs) {
+    const s = M.segs[i];
+    const r = Math.min(1, s.r0 + s.len * t);
+    return [r, s.a0 + r * M.turns * TAU];
+  }
+  const r0 = M.bar || 0.14;
+  const r = (r0 + (1 - r0) * t) * (M.main || 1);
+  return [r, (i / M.arms) * TAU + t * M.turns * TAU];
+}
+
+// Point on arm i of galaxy M at t, offset by dr (radius) and da (angle), as [x, y] with the
+// shift applied (unit radius, not rotated).
+function armXY(M, i, t, dr = 0, da = 0) {
+  const [r, a] = armCurve(M, i, t);
+  const S = M.shift || { x: 0, y: 0 };
+  return [(r + dr) * Math.cos(a + da) + S.x, (r + dr) * Math.sin(a + da) + S.y];
+}
+
+// A random star position in galaxy M (not clusters), face-on with radius 1 and not rotated:
+// {x, y, r: distance from the middle, part: bulge, arm, bar, disc, ring, clump or companion}.
+function shapePoint(M, rnd) {
+  const TAU = 2 * Math.PI;
+  const noise = () => rnd() + rnd() + rnd() - 1.5; // roughly bell-shaped, in -1.5..1.5
+  const pol = (r, a, part) => ({ x: r * Math.cos(a), y: r * Math.sin(a), r: Math.abs(r), part });
+  const xy = (x, y, part) => ({ x, y, r: Math.hypot(x, y), part });
+  // A spiral: about 1 in 6 stars in the central bulge, the rest along the arms, scattered more
+  // near the core and less toward the tips.
+  const spiral = (scale = 1) => {
+    if (rnd() < 0.16) return pol(0.17 * scale * Math.sqrt(rnd()), rnd() * TAU, 'bulge');
+    const t = Math.pow(rnd(), 0.85);
+    const [r, a] = armCurve(M, Math.floor(rnd() * M.arms), t);
+    return pol(r + noise() * 0.04 * scale, a + noise() * (0.24 - 0.12 * t), 'arm');
+  };
+  switch (M.shape) {
+    case 'ring':
+      // A broad ring from about half to the full radius, plus a few stars in the middle.
+      if (rnd() < 0.06) return pol(0.18 * Math.sqrt(rnd()), rnd() * TAU, 'bulge');
+      return pol(0.72 + noise() * 0.13, rnd() * TAU, 'ring');
+    case 'elliptical':
+      // Densest in the middle, thinning out toward the edge.
+      return pol(Math.min(1, Math.abs(noise()) / 1.3), rnd() * TAU, 'bulge');
+    case 'lenticular':
+      // A large bulge in a smooth, even disc with a fairly sharp edge, and no arms (an
+      // elliptical instead fades gradually).
+      if (rnd() < 0.3) return pol(0.26 * Math.min(1, Math.abs(noise()) / 1.5), rnd() * TAU, 'bulge');
+      return pol(0.92 * Math.pow(rnd(), 0.6), rnd() * TAU, 'disc');
+    case 'irregular': {
+      if (rnd() < 0.12) return pol(0.85 * Math.sqrt(rnd()), rnd() * TAU, 'disc');
+      let w = rnd() * M.wsum;
+      const c = M.clumps.find(c => (w -= c.w) < 0) || M.clumps[M.clumps.length - 1];
+      return xy(c.x + noise() * c.r * 0.7, c.y + noise() * c.r * 0.7, 'clump');
+    }
+    case 'flocculent': {
+      const u = rnd();
+      if (u < 0.14) return pol(0.15 * Math.sqrt(rnd()), rnd() * TAU, 'bulge');
+      if (u < 0.34) return pol(Math.pow(rnd(), 0.6), rnd() * TAU, 'disc');
+      const [r, a] = armCurve(M, Math.floor(rnd() * M.segs.length), rnd());
+      return pol(Math.min(1, r + noise() * 0.03), a + noise() * 0.1, 'arm');
+    }
+    case 'barred': {
+      const u = rnd();
+      if (u < 0.1) return pol(0.12 * Math.sqrt(rnd()), rnd() * TAU, 'bulge');
+      if (u < 0.3) return xy((rnd() * 2 - 1) * M.bar, noise() * 0.03, 'bar');
+      const t = Math.pow(rnd(), 0.85);
+      const [r, a] = armCurve(M, Math.floor(rnd() * 2), t);
+      return pol(r + noise() * 0.04, a + noise() * (0.2 - 0.1 * t), 'arm');
+    }
+    case 'interacting': {
+      const S = M.shift;
+      const K = M.comp;
+      const u = rnd();
+      let p;
+      if (u < 0.15) {
+        // The companion: a small, dense ball of stars.
+        const r = K.r * Math.min(1, Math.abs(noise()) / 1.4);
+        const a = rnd() * TAU;
+        p = xy(K.x + r * Math.cos(a), K.y + r * Math.sin(a), 'companion');
+      } else if (u < 0.22) {
+        // The tidal bridge from the arm's tip to the companion.
+        const [r, a] = armCurve(M, 0, 1);
+        const f = rnd();
+        p = xy(r * Math.cos(a) + (K.x - r * Math.cos(a)) * f + noise() * 0.03, r * Math.sin(a) + (K.y - r * Math.sin(a)) * f + noise() * 0.03, 'arm');
+      } else p = spiral(M.main);
+      return xy(p.x + S.x, p.y + S.y, p.part);
+    }
+  }
+  return spiral();
+}
+
+// Map position of galaxy point (x, y) (radius 1 = the galaxy's radius), rotated by GAL.rot
+// unless the shape looks the same at any angle, and viewed at the map's slight tilt.
+function galToMap(x, y) {
+  const rMax = GW / 2 - 40; // the galaxy reaches near the left and right edges
+  const tilt = (GH / 2 - 30) / rMax; // vertical squash so the galaxy fills the map height
+  const rot = ROUND_SHAPES.includes(GAL.shape) ? 0 : GAL.rot;
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  const clamp = (v, max) => Math.max(20, Math.min(max - 20, Math.round(v)));
+  return [clamp(GW / 2 + (x * c - y * s) * rMax, GW), clamp(GH / 2 + (x * s + y * c) * rMax * tilt, GH)];
+}
+
+// A random point in this game's galaxy, by its shape.
+function galaxyPoint() {
   if (GAL.shape == 'clusters') {
     // Round clumps around the cluster centres, a few stars scattered between them.
-    if (R() < 0.08) return at(rMax * Math.sqrt(R()), R() * 2 * Math.PI);
+    const rMax = GW / 2 - 40;
+    const tilt = (GH / 2 - 30) / rMax;
+    const clamp = (v, max) => Math.max(20, Math.min(max - 20, Math.round(v)));
+    if (R() < 0.08) {
+      const r = Math.sqrt(R());
+      const a = R() * 2 * Math.PI;
+      return galToMap(r * Math.cos(a), r * Math.sin(a));
+    }
     const c = GAL.clusters[rr(0, GAL.clusters.length)];
     const r = c.r * Math.sqrt(R());
     const a = R() * 2 * Math.PI;
     return [clamp(c.x + r * Math.cos(a), GW), clamp(c.y + r * Math.sin(a) * tilt, GH)];
   }
-  if (GAL.shape == 'elliptical') {
-    // Densest in the middle, thinning out toward the edge.
-    return at(rMax * Math.min(1, Math.abs(noise()) / 1.3), R() * 2 * Math.PI);
-  }
-  return spiralPoint();
+  const p = shapePoint(GAL, R);
+  return galToMap(p.x, p.y);
 }
 
 // Cluster centres for a clusters galaxy: 4 to 7 clumps spread around the map.
@@ -496,28 +648,6 @@ function makeClusters() {
     out.push({ x: GW / 2 + d * Math.cos(a), y: GH / 2 + d * Math.sin(a) * tilt, r: rMax * (0.2 + R() * 0.08) });
   }
   return out;
-}
-
-// A random point in a spiral galaxy centred on the map, viewed at a slight tilt (squashed
-// vertically). About 1 in 6 stars go in the central bulge; the rest go along the arms,
-// scattered more near the core and less toward the tips.
-function spiralPoint() {
-  const rMax = GW / 2 - 40; // arm tips reach near the left and right edges
-  const tilt = (GH / 2 - 30) / rMax; // vertical squash so the galaxy fills the map height
-  const noise = () => R() + R() + R() - 1.5; // roughly bell-shaped, in -1.5..1.5
-  let r, a;
-  if (R() < 0.16) {
-    r = rMax * 0.17 * Math.sqrt(R());
-    a = R() * 2 * Math.PI;
-  } else {
-    const t = Math.pow(R(), 0.85); // 0 = core end of the arm, 1 = tip
-    const arm = rr(0, GAL.arms);
-    r = rMax * (0.14 + 0.86 * t) + noise() * rMax * 0.04;
-    a = (arm / GAL.arms) * 2 * Math.PI + t * GAL.turns * 2 * Math.PI + noise() * (0.24 - 0.12 * t);
-  }
-  a += GAL.rot;
-  const clamp = (v, max) => Math.max(20, Math.min(max - 20, Math.round(v)));
-  return [clamp(GW / 2 + r * Math.cos(a), GW), clamp(GH / 2 + r * Math.sin(a) * tilt, GH)];
 }
 
 // A class name no ship design of player P uses yet (for the computer players' designs).
@@ -612,7 +742,7 @@ function newGame(ri, speed, name, opts = {}) {
   const freeStyles = SHIP_STYLES.map(s => s[0]).filter(k => k != G.P[0].style);
   G.P.slice(1).forEach(P => (P.style = freeStyles.splice(rr(0, freeStyles.length), 1)[0] || DEFAULT_SHIP_STYLE));
 
-  GAL = { shape: cfg.shape, arms: 2, turns: 0.6 + R() * 0.25, rot: R() * 2 * Math.PI };
+  GAL = makeGal(cfg.shape, R);
   if (cfg.shape == 'clusters') GAL.clusters = makeClusters();
 
   // Races that start with better tech get it in their starting designs: the best engine,
