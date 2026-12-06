@@ -965,29 +965,9 @@ const terrNoise = (x, y) =>
 function empireAxis(T, o) {
   T.axis = T.axis || {};
   if (T.axis[o]) return T.axis[o];
-  const t = T.owners[o];
-  const { nx: W, ny: Hh } = T;
-  // Label connected patches (4-neighbour flood fill) and keep the biggest.
-  const comp = new Int32Array(W * Hh);
-  let best = [];
-  let id = 0;
-  for (let k0 = 0; k0 < comp.length; k0++) {
-    if (comp[k0] || t.depth[k0] <= 0) continue;
-    id++;
-    const cells = [k0];
-    comp[k0] = id;
-    for (let q = 0; q < cells.length; q++) {
-      const k = cells[q];
-      const i = k % W;
-      for (const m of [i > 0 ? k - 1 : -1, i < W - 1 ? k + 1 : -1, k - W, k + W]) {
-        if (m >= 0 && m < comp.length && !comp[m] && t.depth[m] > 0) {
-          comp[m] = id;
-          cells.push(m);
-        }
-      }
-    }
-    if (cells.length > best.length) best = cells;
-  }
+  const W = T.nx;
+  // The biggest connected patch.
+  const best = terrPatches(T, o).cells.slice(1).reduce((a, c) => (c.length > a.length ? c : a), []);
   const at = k => [(k % W) * TERR_CELL - TERR_PAD, Math.floor(k / W) * TERR_CELL - TERR_PAD];
   let cx = 0, cy = 0;
   for (const k of best) {
@@ -1026,10 +1006,23 @@ function empireAxis(T, o) {
   return (T.axis[o] = { ux, uy, nx, ny, x: cx + ux * um + nx * nMax, y: cy + uy * um + ny * nMax });
 }
 
+// Territory as you see it (rivals' worlds as far as you know them), for the map.
 function territory() {
   const worlds = G.pl.map(p => ({ p, o: p.o == 0 ? 0 : p.k && p.k.o > 0 ? p.k.o : -1 })).filter(w => w.o >= 0);
   const key = GW + ':' + worlds.map(w => w.p.id + '.' + w.o).join(',');
-  if (TERR.key === key) return TERR;
+  if (TERR.key !== key) TERR = buildTerritory(worlds, key, true);
+  return TERR;
+}
+// Territory as it really is (every world's true owner), for the rules: mineral pools follow it.
+let TERR_TRUE = { key: null };
+function trueTerritory() {
+  const worlds = G.pl.filter(p => p.o >= 0).map(p => ({ p, o: p.o }));
+  const key = GW + ':' + worlds.map(w => w.p.id + '.' + w.o).join(',');
+  if (TERR_TRUE.key !== key) TERR_TRUE = buildTerritory(worlds, key, false);
+  return TERR_TRUE;
+}
+// The territory of the given worlds ([{p, o}]), with border lines for drawing if `lines`.
+function buildTerritory(worlds, key, lines) {
   const nx = Math.ceil((GW + 2 * TERR_PAD) / TERR_CELL) + 1;
   const ny = Math.ceil((GH + 2 * TERR_PAD) / TERR_CELL) + 1;
   const owners = [...new Set(worlds.map(w => w.o))];
@@ -1063,10 +1056,52 @@ function territory() {
       // Inside if strong enough, and stronger than every rival (borders meet where they're equal).
       depth[k] = Math.min(f[k] - level, (f[k] - rival) * 0.5);
     }
-    out.owners[o] = { depth, lines: joinSegments(contour(depth, nx, ny)), img: null };
+    out.owners[o] = { depth, lines: lines ? joinSegments(contour(depth, nx, ny)) : null, img: null };
   }
-  TERR = out;
   return out;
+}
+
+// Owner o's connected patches of territory T (4-neighbour flood fill over the grid): comp gives
+// each grid point's patch number (0 = outside), cells each patch's grid points. Cached in T.
+function terrPatches(T, o) {
+  T.patches = T.patches || {};
+  if (T.patches[o]) return T.patches[o];
+  const t = T.owners[o];
+  const W = T.nx;
+  const comp = new Int32Array(T.nx * T.ny);
+  const cells = [null];
+  if (t) {
+    for (let k0 = 0; k0 < comp.length; k0++) {
+      if (comp[k0] || t.depth[k0] <= 0) continue;
+      const id = cells.length;
+      const list = [k0];
+      comp[k0] = id;
+      for (let q = 0; q < list.length; q++) {
+        const k = list[q];
+        const i = k % W;
+        for (const m of [i > 0 ? k - 1 : -1, i < W - 1 ? k + 1 : -1, k - W, k + W]) {
+          if (m >= 0 && m < comp.length && !comp[m] && t.depth[m] > 0) {
+            comp[m] = id;
+            list.push(m);
+          }
+        }
+      }
+      cells.push(list);
+    }
+  }
+  return (T.patches[o] = { comp, cells });
+}
+// The patch of owner o's territory T that galaxy point (x, y) is in (0 if outside it). A world
+// sits on the grid point nearest it, or failing that any inside point next to it.
+function patchAt(T, o, x, y) {
+  const { comp } = terrPatches(T, o);
+  const i = Math.round((x + TERR_PAD) / TERR_CELL);
+  const j = Math.round((y + TERR_PAD) / TERR_CELL);
+  for (const [di, dj] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const ii = i + di, jj = j + dj;
+    if (ii >= 0 && jj >= 0 && ii < T.nx && jj < T.ny && comp[jj * T.nx + ii]) return comp[jj * T.nx + ii];
+  }
+  return 0;
 }
 
 // Marching squares: line segments (in galaxy ly) where the depth field crosses zero.

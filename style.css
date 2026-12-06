@@ -1447,3 +1447,18 @@ kbd {
   background: var(--tx);
   opacity: 0.7;
 }
+
+/* Coloured lines in research tooltips (#uitip): the field bonus, what a tech unlocks, what it needs. */
+#uitip .tt-bonus {
+  color: var(--identify);
+}
+#uitip .tt-unlock {
+  color: var(--rs);
+  font-weight: 600;
+}
+#uitip .tt-needs {
+  color: var(--fe);
+}
+
+.dlink{cursor:pointer}
+.dlink:hover{text-decoration:underline}

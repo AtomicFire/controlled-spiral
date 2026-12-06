@@ -32,8 +32,33 @@ const RES = ['Manufactured goods', 'Transition metals', 'Noble metals', 'Light e
 const RES_SHORT = ['goods', 'transition', 'noble', 'light'];
 const MINERALS = 'transition/noble/light';
 
+// World types, from a world's temperature and gravity (the first match wins), each with its own
+// spread of mineral concentrations [lo, hi] for transition metals, noble metals and light
+// elements. Noble metals are scarce everywhere, but `rich` is the chance of a rich deposit
+// (RICH_NOBLE). Minerals never run out.
+const WORLD_TYPES = [
+  { n: 'Volcanic', test: (t, g) => t >= 66 && g >= 50, c: [[55, 90], [10, 25], [10, 30]], rich: 0.25, d: 'hot and dense: rich in metals, poor in light elements' },
+  { n: 'Desert', test: t => t >= 66, c: [[45, 80], [5, 20], [5, 25]], rich: 0.1, d: 'hot and dry: metals, little else' },
+  { n: 'Ice giant', test: (t, g) => t < 34 && g >= 50, c: [[10, 30], [5, 15], [75, 100]], rich: 0.05, d: 'cold and massive: a store of light elements' },
+  { n: 'Ice', test: t => t < 34, c: [[15, 40], [5, 15], [60, 95]], rich: 0.05, d: 'frozen: plenty of light elements, few metals' },
+  { n: 'Iron', test: (t, g) => g >= 60, c: [[70, 100], [10, 25], [15, 35]], rich: 0.2, d: 'dense metal core: the best metals' },
+  { n: 'Terran', test: () => true, c: [[35, 65], [5, 20], [35, 65]], rich: 0.08, d: 'temperate: a balanced mix' },
+];
+const RICH_NOBLE = [55, 95];
+// Homeworlds get at least this much of each mineral, so no race starts crippled.
+const HOME_MINERALS = [50, 30, 50];
+const worldType = (t, g) => WORLD_TYPES.find(W => W.test(t, g));
+
+// Starports: a world with one shares a mineral pool with every other starport world in the same
+// continuous patch of its owner's territory (see rebuildPools). Minerals only; goods stay put.
+const PORT_COST = [45, 0, 0, 0]; // goods only, so even a new colony with no minerals can build one
+// Light elements used per unit of fuel when a fleet refuels at one of your worlds (a unit is what
+// a Scout burns in a month). Fleets refuel only as far as the world's light elements allow.
+const FUEL_LIGHT = 0.4;
+
 // Refining: each factory turns up to REFINE_PER_FAC minerals a turn into REFINE_GOODS goods each,
-// taken only from stockpiles above REFINE_RESERVE (so construction isn't starved).
+// taken only from stockpiles above REFINE_RESERVE and above what the queues need (so
+// construction isn't starved).
 const REFINE_PER_FAC = 0.4;
 const REFINE_GOODS = 1.5;
 const REFINE_RESERVE = 50;
@@ -43,12 +68,12 @@ const REFINE_RESERVE = 50;
 // cp = command points each ship uses (colony hulls are exempt); see CP_BASE below.
 // fuel = units of fuel the hull burns a month away from your worlds (it carries FUEL_MONTHS of it).
 const HULLS = [
-  { n: 'Scout', s: 3, c: [5, 1, 0, 1], hp: 15, m: 10, cp: 1, fuel: 1 },
-  { n: 'Frigate', s: 5, c: [12, 3, 1, 1], hp: 40, m: 30, cp: 2, fuel: 2 },
-  { n: 'Cruiser', s: 7, c: [22, 6, 2, 2], hp: 90, m: 70, cp: 4, fuel: 4 },
-  { n: 'Colony hull', s: 4, c: [14, 2, 0, 3], hp: 25, m: 25, armorX: 1.5, weaponX: 0.5, cp: 0, fuel: 1 },
-  { n: 'Battleship', s: 10, c: [40, 10, 4, 4], hp: 200, m: 140, req: { a: 4 }, cp: 8, fuel: 8 },
-  { n: 'Dreadnought', s: 13, c: [70, 16, 8, 8], hp: 380, m: 230, req: { a: 7, p: 5 }, cp: 14, fuel: 14 },
+  { n: 'Scout', s: 3, c: [4, 4, 0, 1], hp: 15, m: 10, cp: 1, fuel: 1 },
+  { n: 'Frigate', s: 5, c: [9, 9, 1, 2], hp: 40, m: 30, cp: 2, fuel: 2 },
+  { n: 'Cruiser', s: 7, c: [18, 17, 1, 4], hp: 90, m: 70, cp: 4, fuel: 4 },
+  { n: 'Colony hull', s: 4, c: [11, 7, 0, 4], hp: 25, m: 25, armorX: 1.5, weaponX: 0.5, cp: 0, fuel: 1 },
+  { n: 'Battleship', s: 10, c: [32, 30, 2, 7], hp: 200, m: 140, req: { a: 4 }, cp: 8, fuel: 8 },
+  { n: 'Dreadnought', s: 13, c: [56, 54, 3, 12], hp: 380, m: 230, req: { a: 7, p: 5 }, cp: 14, fuel: 14 },
 ];
 // Hull indexes from smallest to largest, for listing designs.
 const HULL_ORDER = [0, 3, 1, 2, 4, 5];
@@ -112,37 +137,37 @@ const STRANDED_EVADE = 0.25; // a fleet out of fuel keeps this share of its evas
 //   ns = scanner strength; fuel parts: see the end of the list.
 const PARTS = {
   none: { n: 'Empty', c: [0, 0, 0, 0] },
-  eng: { n: 'Engine', th: 40, m: 5, c: [3, 1, 0, 0], ic: '#f6ad55', cat: 'eng' },
-  ion: { n: 'Ion drive', th: 100, m: 8, c: [8, 1, 0, 1], req: { p: 2 }, ic: '#fc6f8f', cat: 'eng' },
-  fus: { n: 'Fusion drive', th: 180, m: 10, c: [14, 2, 1, 1], req: { p: 4 }, ic: '#ff7675', cat: 'eng' },
-  warp: { n: 'Warp drive', th: 300, m: 12, c: [24, 2, 2, 2], req: { p: 7 }, ic: '#fd79a8', cat: 'eng' },
-  beam: { n: 'Beam', dmg: 10, kind: 'b', m: 4, c: [4, 0, 1, 0], ic: '#e5604d', cat: 'wpn' },
-  mis: { n: 'Missile', dmg: 14, kind: 'mi', m: 4, c: [6, 0, 1, 0], req: { w: 1 }, ic: '#ff9f43', cat: 'wpn' },
-  rail: { n: 'Railgun', dmg: 22, kind: 'ra', m: 9, c: [12, 2, 1, 1], req: { w: 3 }, ic: '#d63031', cat: 'wpn' },
-  las: { n: 'Heavy laser', dmg: 34, kind: 'b', m: 6, c: [16, 1, 2, 1], req: { w: 5 }, ic: '#ff4757', cat: 'wpn' },
-  tor: { n: 'Torpedo', dmg: 46, kind: 'mi', m: 7, c: [20, 1, 2, 1], req: { w: 6 }, ic: '#ffa502', cat: 'wpn' },
-  plas: { n: 'Plasma cannon', dmg: 60, kind: 'ra', m: 11, c: [30, 3, 3, 2], req: { w: 8 }, ic: '#c0392b', cat: 'wpn' },
-  arm: { n: 'Armor', hp: 25, m: 8, c: [3, 1, 0, 0], ic: '#b2bec3' },
-  tri: { n: 'Tritanium armor', hp: 55, m: 9, c: [8, 2, 0, 0], req: { a: 3 }, ic: '#dfe6e9' },
-  neu: { n: 'Neutronium armor', hp: 110, m: 11, c: [18, 3, 1, 1], req: { a: 6 }, ic: '#ffffff' },
-  shd: { n: 'Shield', sh: 1, hp: 10, m: 5, c: [6, 0, 0, 1], req: { a: 2 }, ic: '#74b9ff' },
-  dfl: { n: 'Deflector', sh: 2, hp: 20, m: 6, c: [14, 0, 1, 1], req: { a: 5 }, ic: '#0984e3' },
-  jam: { n: 'Jammer', jm: 1, m: 3, c: [6, 0, 0, 1], req: { c: 1 }, ic: '#a29bfe' },
-  jam2: { n: 'Blackout jammer', jm: 2, m: 4, c: [14, 0, 1, 1], req: { c: 4 }, ic: '#6c5ce7' },
-  cloak: { n: 'Cloak', ck: 1, m: 3, c: [5, 0, 1, 1], req: { c: 2 }, ic: '#e84393' },
-  cloak2: { n: 'Phase cloak', ck: 2, m: 4, c: [14, 0, 1, 2], req: { c: 5 }, ic: '#b53471' },
-  col: { n: 'Colonists', col: 25, m: 6, c: [6, 1, 0, 1], ic: '#58d68d' },
-  hab: { n: 'Habitat module', col: 50, m: 10, c: [12, 1, 0, 2], req: { e: 3 }, ic: '#2ecc71' },
-  scan: { n: 'Scanner', ns: 1, m: 2, c: [3, 0, 0, 1], ic: '#4fd1c5' },
-  scan2: { n: 'Advanced scanner', ns: 2, m: 3, c: [8, 0, 0, 1], req: { s: 4 }, ic: '#00cec9' },
+  eng: { n: 'Engine', th: 40, m: 5, c: [2, 1, 0, 2], ic: '#f6ad55', cat: 'eng' },
+  ion: { n: 'Ion drive', th: 100, m: 8, c: [5, 3, 1, 4], req: { p: 2 }, ic: '#fc6f8f', cat: 'eng' },
+  fus: { n: 'Fusion drive', th: 180, m: 10, c: [9, 5, 1, 7], req: { p: 4 }, ic: '#ff7675', cat: 'eng' },
+  warp: { n: 'Warp drive', th: 300, m: 12, c: [15, 9, 2, 11], req: { p: 7 }, ic: '#fd79a8', cat: 'eng' },
+  beam: { n: 'Beam', dmg: 10, kind: 'b', m: 4, c: [2, 1, 2, 0], ic: '#e5604d', cat: 'wpn' },
+  mis: { n: 'Missile', dmg: 14, kind: 'mi', m: 4, c: [4, 2, 2, 2], req: { w: 1 }, ic: '#ff9f43', cat: 'wpn' },
+  rail: { n: 'Railgun', dmg: 22, kind: 'ra', m: 9, c: [8, 7, 4, 1], req: { w: 3 }, ic: '#d63031', cat: 'wpn' },
+  las: { n: 'Heavy laser', dmg: 34, kind: 'b', m: 6, c: [10, 4, 9, 2], req: { w: 5 }, ic: '#ff4757', cat: 'wpn' },
+  tor: { n: 'Torpedo', dmg: 46, kind: 'mi', m: 7, c: [12, 5, 7, 5], req: { w: 6 }, ic: '#ffa502', cat: 'wpn' },
+  plas: { n: 'Plasma cannon', dmg: 60, kind: 'ra', m: 11, c: [19, 17, 9, 3], req: { w: 8 }, ic: '#c0392b', cat: 'wpn' },
+  arm: { n: 'Armor', hp: 25, m: 8, c: [2, 3, 0, 0], ic: '#b2bec3' },
+  tri: { n: 'Tritanium armor', hp: 55, m: 9, c: [5, 7, 0, 1], req: { a: 3 }, ic: '#dfe6e9' },
+  neu: { n: 'Neutronium armor', hp: 110, m: 11, c: [12, 16, 0, 2], req: { a: 6 }, ic: '#ffffff' },
+  shd: { n: 'Shield', sh: 1, hp: 10, m: 5, c: [4, 2, 3, 1], req: { a: 2 }, ic: '#74b9ff' },
+  dfl: { n: 'Deflector', sh: 2, hp: 20, m: 6, c: [8, 4, 6, 2], req: { a: 5 }, ic: '#0984e3' },
+  jam: { n: 'Jammer', jm: 1, m: 3, c: [4, 1, 4, 1], req: { c: 1 }, ic: '#a29bfe' },
+  jam2: { n: 'Blackout jammer', jm: 2, m: 4, c: [8, 1, 10, 1], req: { c: 4 }, ic: '#6c5ce7' },
+  cloak: { n: 'Cloak', ck: 1, m: 3, c: [4, 1, 4, 1], req: { c: 2 }, ic: '#e84393' },
+  cloak2: { n: 'Phase cloak', ck: 2, m: 4, c: [8, 1, 10, 1], req: { c: 5 }, ic: '#b53471' },
+  col: { n: 'Colonists', col: 25, m: 6, c: [5, 2, 0, 3], ic: '#58d68d' },
+  hab: { n: 'Habitat module', col: 50, m: 10, c: [9, 3, 0, 5], req: { e: 3 }, ic: '#2ecc71' },
+  scan: { n: 'Scanner', ns: 1, m: 2, c: [2, 0, 2, 0], ic: '#4fd1c5' },
+  scan2: { n: 'Advanced scanner', ns: 2, m: 3, c: [4, 1, 5, 1], req: { s: 4 }, ic: '#00cec9' },
   // Fuel parts (Logistics). Tanks are built to fit the hull: their mass (mX x the hull's mass),
   // cost (c x hull mass / 30) and capacity (fuelX months of the hull's fuel use) scale with it.
-  tank: { n: 'Fuel tank', fuelX: 2, mX: 0.08, c: [2, 1, 0, 0], req: { l: 1 }, ic: '#fdcb6e' },
-  tank2: { n: 'Large fuel tank', fuelX: 5, mX: 0.15, c: [4, 2, 0, 1], req: { l: 4 }, ic: '#e1b12c' },
-  reg: { n: 'Drive regulator', regX: FUEL_REGULATOR, m: 3, c: [6, 0, 1, 1], req: { l: 2 }, ic: '#81ecec' },
-  boom: { n: 'Refuelling boom', boom: 1, m: 6, c: [10, 2, 0, 1], req: { l: 3 }, ic: '#ffeaa7' },
-  skim: { n: 'Gas skimmer', skimX: FUEL_SKIM, m: 5, c: [12, 1, 1, 1], req: { l: 6 }, ic: '#55efc4' },
-  scoop: { n: 'Ramscoop', scoop: FUEL_SCOOP, m: 4, c: [18, 1, 2, 2], req: { l: 8 }, ic: '#fab1a0' },
+  tank: { n: 'Fuel tank', fuelX: 2, mX: 0.08, c: [2, 1, 0, 1], req: { l: 1 }, ic: '#fdcb6e' },
+  tank2: { n: 'Large fuel tank', fuelX: 5, mX: 0.15, c: [4, 2, 1, 3], req: { l: 4 }, ic: '#e1b12c' },
+  reg: { n: 'Drive regulator', regX: FUEL_REGULATOR, m: 3, c: [4, 2, 1, 3], req: { l: 2 }, ic: '#81ecec' },
+  boom: { n: 'Refuelling boom', boom: 1, m: 6, c: [6, 4, 1, 5], req: { l: 3 }, ic: '#ffeaa7' },
+  skim: { n: 'Gas skimmer', skimX: FUEL_SKIM, m: 5, c: [8, 4, 1, 6], req: { l: 6 }, ic: '#55efc4' },
+  scoop: { n: 'Ramscoop', scoop: FUEL_SCOOP, m: 4, c: [12, 7, 2, 9], req: { l: 8 }, ic: '#fab1a0' },
 };
 
 // Mass and cost of part k fitted to hull h (most parts are the same on any hull; fuel tanks scale).
@@ -185,10 +210,10 @@ function partLabel(k, h = 0) {
 const SCN = [
   0,
   { n: 'Basic', r: 70, c: [0, 0, 0, 0], fr: 0.2 },
-  { n: 'Long-range', r: 110, c: [26, 0, 0, 2], req: 1, fr: 0.3 },
-  { n: 'Deep-space', r: 170, c: [50, 0, 1, 4], req: 3, fr: 0.4 },
-  { n: 'Penetrating', r: 230, c: [85, 0, 2, 8], req: 5, fr: 0.5 },
-  { n: 'Hyper-wave', r: 300, c: [120, 0, 3, 10], req: 7, fr: 0.6 },
+  { n: 'Long-range', r: 110, c: [14, 4, 13, 4], req: 1, fr: 0.3 },
+  { n: 'Deep-space', r: 170, c: [28, 8, 25, 8], req: 3, fr: 0.4 },
+  { n: 'Penetrating', r: 230, c: [48, 14, 43, 14], req: 5, fr: 0.5 },
+  { n: 'Hyper-wave', r: 300, c: [66, 20, 60, 20], req: 7, fr: 0.6 },
 ];
 // Planetary scanners from this level survey worlds (exact habitability and minerals) within
 // their full-detail zone; otherwise only a fleet in orbit can.
@@ -275,7 +300,7 @@ const DEFS = [
   { n: 'Graviton citadel', req: { w: 7, a: 6 }, atk: 36, hp: 140 },
   { n: 'Nova bastion', req: { w: 9, a: 8 }, atk: 50, hp: 200 },
 ];
-const DEF_COST = [14, 2, 1, 1];
+const DEF_COST = [9, 8, 3, 3];
 // Defense limit per world (see defCap in state.js): 1 per DEF_PER_POP k people + 1 per DEF_PER_FAC factories.
 const DEF_PER_POP = 30;
 const DEF_PER_FAC = 10;

@@ -107,8 +107,9 @@ const cap = p => hab(p.o, p) * 10; // max population
 
 // Refining: factories turn surplus minerals (above REFINE_RESERVE of a kind) into goods.
 // Returns the goods made and the minerals used, [transition, noble, light]. s = stockpile.
-function refine(p, s = p.s) {
-  const spare = s.map(v => Math.max(0, v - REFINE_RESERVE));
+function refine(p, s = stockOf(p)) {
+  const need = queueNeed(p);
+  const spare = s.map((v, k) => Math.max(0, v - Math.max(REFINE_RESERVE, need[k])));
   const tot = spare.reduce((a, b) => a + b, 0);
   const units = Math.min(tot, workingFac(p) * REFINE_PER_FAC);
   return { goods: units * REFINE_GOODS, take: spare.map(v => (tot ? (units * v) / tot : 0)) };
@@ -121,6 +122,91 @@ const baseGoods = p => {
 };
 // Goods world p makes a month (computer players' scaled by the difficulty).
 const res = p => Math.floor((baseGoods(p) + refine(p).goods) * (p.o > 0 && G.P[p.o].ai ? difficulty().goods : 1));
+
+// ---------- Minerals: stockpiles and starport pools ----------
+// A world's minerals are its own stockpile (p.s), unless it's in a pool (p.pool, an index into
+// G.pools): then they're the pool's, shared by every member.
+const stockOf = p => (p.pool != null && G.pools && G.pools[p.pool] ? G.pools[p.pool].s : p.s);
+// Minerals still owed by the items in world p's queue (or, in a pool, all its members' queues,
+// as worked out when the pools were last built).
+function queueNeed(p) {
+  if (p.pool != null && G.pools && G.pools[p.pool]) return G.pools[p.pool].need;
+  const n = [0, 0, 0];
+  for (const it of p.q) for (let k = 0; k < 3; k++) n[k] += it.rem[k + 1];
+  return n;
+}
+// q under another name, for code that has its own q.
+const queueItem = (p, t, d) => q(p, t, d);
+
+// Is queue item `it` at world p held up for minerals (more owed than the stock has)?
+const mineralShort = (p, it) => it.rem.slice(1).some((v, k) => v > stockOf(p)[k] + 1e-9);
+// Items in world p's queue that can go ahead now (not held up for minerals).
+const readyItems = p => p.q.filter(it => !mineralShort(p, it)).length;
+// Most items a queue holds while topping it up (so items waiting on minerals can't pile up).
+const QUEUE_MAX = 5;
+// Minerals that world p's stock has left over after what its queue still owes.
+const freeMinerals = p => {
+  const need = queueNeed(p);
+  return stockOf(p).map((v, k) => v - need[k]);
+};
+// Mineral cost of a queue item of type t (d as for q) for player P.
+function itemCost(P, t, d) {
+  if (t == 'fac') return FAC_COST;
+  if (t == 'mine') return MINE_COST;
+  if (t == 'def') return DEF_COST;
+  if (t == 'scan') return SCN[d].c;
+  if (t == 'port') return PORT_COST;
+  return ds(P, P.ds[d]).cost;
+}
+
+// Player o's minerals in all: its worlds' own stockpiles plus its pools.
+function empireMinerals(o) {
+  const t = [0, 0, 0];
+  G.pl.forEach(p => p.o == o && p.pool == null && p.s.forEach((v, k) => (t[k] += v)));
+  (G.pools || []).forEach(L => L.o == o && L.s.forEach((v, k) => (t[k] += v)));
+  return t;
+}
+// Rebuild the mineral pools for the month: break up the old ones (each member still held takes
+// an equal share back into its own stockpile), then pool every group of starport worlds that
+// share a patch of their owner's real territory. Run at the start of each month.
+function rebuildPools() {
+  (G.pools || []).forEach(L => {
+    const members = L.ids.map(i => G.pl[i]).filter(p => p.o == L.o);
+    members.forEach(p => p.s.forEach((_, k) => (p.s[k] += L.s[k] / members.length)));
+  });
+  G.pl.forEach(p => (p.pool = null));
+  G.pools = [];
+  const T = trueTerritory();
+  G.P.forEach((P, o) => {
+    const groups = {};
+    G.pl.forEach(p => {
+      if (p.o != o || !p.port) return;
+      const id = patchAt(T, o, p.x, p.y);
+      if (id) (groups[id] = groups[id] || []).push(p);
+    });
+    Object.values(groups).forEach(ws => {
+      if (ws.length < 2) return;
+      const L = { o, ids: ws.map(p => p.id), s: [0, 0, 0], need: [0, 0, 0] };
+      ws.forEach(p => {
+        p.s.forEach((v, k) => (L.s[k] += v));
+        p.s = [0, 0, 0];
+        p.pool = G.pools.length;
+        p.q.forEach(it => {
+          for (let k = 0; k < 3; k++) L.need[k] += it.rem[k + 1];
+        });
+      });
+      G.pools.push(L);
+    });
+  });
+}
+
+// Roll world p's type (from its temperature and gravity; see WORLD_TYPES) and its mineral
+// concentrations for that type.
+function rollMinerals(p) {
+  const W = worldType(p.temp, p.grav);
+  p.wt = WORLD_TYPES.indexOf(W);
+  p.c = W.c.map(([lo, hi], k) => (k == 1 && R() < W.rich ? rr(RICH_NOBLE[0], RICH_NOBLE[1] + 1) : rr(lo, hi + 1)));
+}
 
 // Minerals mined per turn at world p, [transition, noble, light].
 const mined = p => p.c.map(c => (workingMines(p) * c * G.P[p.o].r.mine) / 100);
@@ -512,7 +598,8 @@ function tidy() {
   });
 }
 
-// Queue an item at planet p: 'fac', 'mine', 'def', 'scan' (d = level) or 'ship' (d = design index).
+// Queue an item at planet p: 'fac', 'mine', 'def', 'scan' (d = level), 'port' (starport) or
+// 'ship' (d = design index).
 function q(p, t, d) {
   const P = G.P[p.o];
   let item;
@@ -520,6 +607,7 @@ function q(p, t, d) {
   else if (t == 'mine') item = { t, l: 'Mine', rem: [...MINE_COST] };
   else if (t == 'def') item = { t, l: 'Defense', rem: [...DEF_COST] };
   else if (t == 'scan') item = { t, lv: d, l: 'Scanner: ' + SCN[d].n, rem: [...SCN[d].c] };
+  else if (t == 'port') item = { t, l: 'Starport', rem: [...PORT_COST] };
   else item = { t, d, l: P.ds[d].n, rem: [...ds(P, P.ds[d]).cost] };
   item.full = [...item.rem]; // full cost, to work out what's been paid
   p.q.push(item);
@@ -819,6 +907,7 @@ function newGame(ri, speed, name, opts = {}) {
     bat: [], // recent battles you took part in or saw (see fight in combat.js)
     ctab: { planet: 'over', fleet: 'orders' }, // context panel tab for worlds and fleets
     drawer: null, // open drawer (see DRAWERS in panels.js)
+    pools: [], // starport mineral pools (see rebuildPools)
     groups: {}, // fleet number keys: {digit: fleet id}
     bview: null, // id of the battle whose summary is open
     pi: {}, // intelligence on enemy worlds, by planet id: {fact: {v, t}}
@@ -893,7 +982,7 @@ function newGame(ri, speed, name, opts = {}) {
         y,
         temp: rr(0, 100),
         grav: rr(0, 100),
-        c: [rr(15, 100), rr(15, 100), rr(15, 100)], // mineral concentrations
+        c: [0, 0, 0], // mineral concentrations (see rollMinerals)
         s: [0, 0, 0], // mineral stockpile
         o: -1, // owner (-1 = none)
         pop: 0,
@@ -907,6 +996,7 @@ function newGame(ri, speed, name, opts = {}) {
       });
     }
   }
+  G.pl.forEach(rollMinerals);
 
   // Homeworlds: yours on a random outer star (not in the crowded core), then each next one as
   // far as possible from the others. Each starts with a scout fleet and colony ship fleets.
@@ -939,9 +1029,10 @@ function newGame(ri, speed, name, opts = {}) {
     const shift = (v, d) => (v + d <= 100 ? v + d : v - d);
     Object.assign(p, {
       o: i, pop: P.r.pop0, fac: 10, mn: 10, def: P.r.startDef,
-      temp: shift(P.temp, dt), grav: shift(P.grav, off - dt), s: [60, 60, 60],
+      temp: shift(P.temp, dt), grav: shift(P.grav, off - dt), s: [60, 60, 60], port: true,
     });
-    p.c = p.c.map(v => Math.max(v, 60));
+    rollMinerals(p); // for its type after the shift
+    p.c = p.c.map((v, k) => Math.max(v, HOME_MINERALS[k]));
     const f = addFleet(i, p.id, { 0: 1 });
     for (let c = 0; c < P.r.colShips; c++) addFleet(i, p.id, { 1: 1 }, true);
     if (i == 0) {
@@ -1093,7 +1184,7 @@ function surveyText(p) {
   const h = hab(0, p);
   return (
     `<b style="color:var(${h ? '--ok' : '--bad'})">${h}% habitable</b>, ` +
-    `minerals (${MINERALS}) ${cf(p.c, 1, Math.round)}`
+    `${(WORLD_TYPES[p.wt] || { n: '' }).n.toLowerCase()} world, minerals (${MINERALS}) ${cf(p.c, 1, Math.round)}`
   );
 }
 
@@ -1302,6 +1393,7 @@ const turnsText = n => n + (n == 1 ? ' month' : ' months'); // a turn is one mon
 function setOwner(p, o, fields) {
   const was = p.o;
   Object.assign(p, { o, q: [], sc: 1, plan: o == 0 ? defaultPlan() : null, siege: null }, fields);
+  if (o < 0) p.port = false; // an abandoned world's starport falls into ruin
   if (was == 0 && o != 0) p.k = { ...(p.k || {}), o, t: G.turn, pop: o < 0 ? 0 : null, approx: true, h: 2 };
   if (o == 0) applyPlan(p);
 }
@@ -1424,9 +1516,10 @@ const desc = f =>
 //   on: plan active
 //   mf: keep building mines and factories, in equal numbers (a mine first), up to what the population can run
 //   scan: keep upgrading to the best planetary scanner your tech allows
+//   port: build a starport once the first mines and factories are up (off only if set false)
 //   guards: number of armed ships to keep stationed at the world, of design guardDesign
 //   defs: number of defenses to build
-const defaultPlan = () => ({ on: true, mf: true, scan: true, guards: 2, guardDesign: 2, defs: 2 });
+const defaultPlan = () => ({ on: true, mf: true, scan: true, port: true, guards: 2, guardDesign: 2, defs: 2 });
 
 // The best planetary scanner level player P's tech allows.
 const bestScanner = P => SCN.reduce((b, S, l) => (l > 1 && ok(P, { s: S.req }) ? l : b), 1);
@@ -1453,14 +1546,16 @@ function applyPlan(p) {
   const guardsQueued = () => p.q.filter(i => i.t == 'ship' && ds(P, P.ds[i.d]).atk > 0).length;
 
   let tries = 0;
-  while (p.q.length < 2 && tries++ < 5) {
+  while (readyItems(p) < 2 && p.q.length < QUEUE_MAX && tries++ < 5) {
     const early = p.fac + p.mn + queued('fac') + queued('mine') < 4;
     const mf = nextMF();
     const wantScan = pl.scan && bestScanner(P) > (p.sc || 1) && !queued('scan');
+    const wantPort = pl.port !== false && !p.port && !queued('port');
     const defs = p.def + queued('def');
     const wantDef = defs < (pl.defs == -1 ? Infinity : pl.defs || 0) && defs < defCap(p); // -1: fill every slot
     const wantGuard = guardsHere + guardsQueued() < pl.guards;
     if (mf && early) q(p, mf);
+    else if (wantPort) q(p, 'port');
     else if (wantScan) q(p, 'scan', bestScanner(P));
     else if (wantDef) q(p, 'def');
     else if (wantGuard) q(p, 'ship', guardDesign);
@@ -1488,8 +1583,11 @@ function planWants(p) {
 function qsim(p) {
   const P = G.P[p.o];
   const a = res(p) * (1 - P.pct / 100);
-  const s = [...p.s];
-  const gain = mined(p);
+  // In a starport pool: the pool's stock and all its members' mining (other members' queues draw
+  // on it too, so this is on the hopeful side).
+  const L = p.pool != null && G.pools && G.pools[p.pool];
+  const s = [...stockOf(p)];
+  const gain = L ? L.ids.map(i => mined(G.pl[i])).reduce((x, y) => x.map((v, k) => v + y[k])) : mined(p);
   const take = refine(p).take;
   const rem = p.q.map(it => [...it.rem]);
   const out = p.q.map(it => ({
@@ -1497,27 +1595,34 @@ function qsim(p) {
     lim: [0, 0, 0, 0],
     pop: it.t == 'ship' && p.pop - ds(P, P.ds[it.d]).col < MIN_POP_LEFT && ds(P, P.ds[it.d]).col > 0,
   }));
-  let i0 = 0;
-
-  for (let t = 1; t <= 80 && i0 < rem.length; t++) {
+  // As in endTurn: an item waiting on minerals lets the ones behind it go ahead.
+  let left = rem.length;
+  for (let t = 1; t <= 80 && left; t++) {
     for (let k = 0; k < 3; k++) s[k] = Math.max(0, s[k] + gain[k] - take[k]);
     let av = a + (t == 1 ? p.credit || 0 : 0);
-    while (i0 < rem.length) {
-      const r = rem[i0];
-      let done = true;
-      for (let k = 0; k < 4; k++) {
-        const pay = Math.min(r[k], k ? s[k - 1] : av);
+    for (let i = 0; i < rem.length; i++) {
+      if (out[i].t != null) continue;
+      const r = rem[i];
+      let short = false;
+      for (let k = 1; k < 4; k++) {
+        const pay = Math.min(r[k], s[k - 1]);
         r[k] -= pay;
-        if (k) s[k - 1] -= pay;
-        else av -= pay;
+        s[k - 1] -= pay;
         if (r[k] > 1e-9) {
-          done = false;
-          out[i0].lim[k]++;
+          short = true;
+          out[i].lim[k]++;
         }
       }
-      if (!done) break;
-      out[i0].t = t;
-      i0++;
+      if (short) continue; // waiting on minerals: takes no goods
+      const pay = Math.min(r[0], av);
+      r[0] -= pay;
+      av -= pay;
+      if (r[0] > 1e-9) {
+        out[i].lim[0]++;
+        break; // out of goods this month
+      }
+      out[i].t = t;
+      left--;
     }
   }
   return out;

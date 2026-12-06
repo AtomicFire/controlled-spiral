@@ -195,17 +195,32 @@ function aiPlay(o) {
   G.pl
     .filter(p => p.o == o)
     .forEach(p => {
-      if (p.q.length >= 2) return;
+      if (readyItems(p) >= 2 || p.q.length >= QUEUE_MAX) return;
       const r = R();
+      // Queue it only if the minerals are there (beyond what the queue already owes).
+      const free = freeMinerals(p);
+      const can = (t, d) => itemCost(P, t, d).slice(1).every((v, k) => v <= free[k] + 1e-9);
+      const q = (w, t, d) => (can(t, d) ? (queueItem(w, t, d), true) : false);
       const nextScan = [...Array(maxScan - 1)].map((_, i) => i + 2).find(l => l > (p.sc || 1) && ok(P, { s: SCN[l].req }));
-      if (p.mn <= p.fac && p.mn < slots(p) && r < 0.4) q(p, 'mine');
-      else if (p.fac < slots(p) && r < 0.6) q(p, 'fac');
-      else if (scouts < 1 && unsurveyed.length && r < 0.7) q(p, 'ship', 0);
-      else if (G.turn > 2 && r < 0.8 && colonyFleets < 2 && (goodTargets.length || sieges.length) && p.pop > 100) q(p, 'ship', 1);
-      else if (nextScan && r < 0.85) q(p, 'scan', nextScan);
-      else if (P.tender != null && tenderShips < tendersWanted && !G.pl.some(w => w.o == o && w.q.some(it => it.t == 'ship' && isTenderDesign(P.ds[it.d]))) && r < 0.88) q(p, 'ship', P.tender);
-      else if (p.def < Math.min(3 + Math.floor(G.turn / 30), defCap(p)) && r < 0.9) q(p, 'def');
-      else if (G.turn > 6) q(p, 'ship', P.war[rr(0, P.war.length)]);
+      const ownCount = G.pl.filter(w => w.o == o).length;
+      // A starport once the world has a few mines and factories (and another world to pool with).
+      // Each choice falls through to the next when its minerals aren't there; mines and
+      // factories (goods only) and then any affordable warship are the fallbacks.
+      const tenderQueued = G.pl.some(w => w.o == o && w.q.some(it => it.t == 'ship' && isTenderDesign(P.ds[it.d])));
+      void (
+        (!p.port && ownCount > 1 && p.fac + p.mn >= 6 && !p.q.some(it => it.t == 'port') && r < 0.5 && q(p, 'port')) ||
+        (p.mn <= p.fac && p.mn < slots(p) && r < 0.4 && q(p, 'mine')) ||
+        (p.fac < slots(p) && r < 0.6 && q(p, 'fac')) ||
+        (scouts < 1 && unsurveyed.length && r < 0.7 && q(p, 'ship', 0)) ||
+        (G.turn > 2 && r < 0.8 && colonyFleets < 2 && (goodTargets.length || sieges.length) && p.pop > 100 && q(p, 'ship', 1)) ||
+        (nextScan && r < 0.85 && q(p, 'scan', nextScan)) ||
+        (P.tender != null && tenderShips < tendersWanted && !tenderQueued && r < 0.88 && q(p, 'ship', P.tender)) ||
+        (p.def < Math.min(3 + Math.floor(G.turn / 30), defCap(p)) && r < 0.9 && q(p, 'def')) ||
+        (G.turn > 6 && q(p, 'ship', P.war[rr(0, P.war.length)])) ||
+        (p.mn + p.q.filter(it => it.t == 'mine').length < slots(p) && q(p, 'mine')) ||
+        (p.fac + p.q.filter(it => it.t == 'fac').length < slots(p) && q(p, 'fac')) ||
+        (G.turn > 6 && P.war.some(d => can('ship', d)) && q(p, 'ship', P.war.filter(d => can('ship', d))[0]))
+      );
     });
 
   aiDefend(o);

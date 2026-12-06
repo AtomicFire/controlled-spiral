@@ -446,7 +446,10 @@ function introHelp(back) {
       'Worlds',
       '<p>Each world suits your race to a different degree: its <b>habitability</b>, which limits how many people can live there. ' +
         'A scanner passing nearby gives you a rough idea of a world’s habitability. ' +
-        'For an exact survey, including its minerals, keep a ship in orbit there for a month.</p>',
+        'For an exact survey, including its minerals, keep a ship in orbit there for a month.</p>' +
+        '<p>Each world has a <b>type</b> set by its temperature and gravity, and the type decides its minerals: volcanic, desert and iron worlds are rich in metals, ' +
+        'ice worlds and ice giants in light elements, and temperate (terran) worlds have a balanced mix. Noble metals are scarce everywhere, but a few worlds hold rich deposits. ' +
+        'Minerals never run out.</p>',
       ILLO.worlds
     ) +
     sec(
@@ -456,8 +459,13 @@ function introHelp(back) {
         'Each world builds from its own <b>production queue</b> of factories, mines, defenses, scanners and ships. ' +
         'Add items on the world’s Production tab; they’re paid for in order from that world’s goods and mineral stockpile. ' +
         'Factories and mines need people to run them, and a world can only man so many defenses for its size; any goods its queue can\u2019t use go to research.</p>' +
+        '<p>Factories and mines cost only goods, but ships, defenses and scanners need minerals too: <b>transition metals</b> for hulls, armor and defenses, ' +
+        '<b>noble metals</b> for electronics, shields and beam weapons, and <b>light elements</b> for engines, colonists and fuel. ' +
+        'An item short of minerals waits (taking no goods) and the queue carries on with the items behind it. ' +
+        'Each world mines into its own stockpile until it builds a <b>starport</b>: every world with a starport shares one mineral pool with your other starport worlds ' +
+        'in the same continuous patch of territory, so a metal-rich world can supply a world rich in light elements.</p>' +
         '<p>To save managing every queue by hand, give a world a <b>production plan</b> (auto-build), also on its Production tab. ' +
-        'The plan keeps the queue topped up with mines and factories, the best scanner you can build, and as many defenses and guard ships as you choose.</p>'
+        'The plan keeps the queue topped up with mines and factories, a starport, the best scanner you can build, and as many defenses and guard ships as you choose.</p>'
     ) +
     sec(
       'Research',
@@ -481,7 +489,8 @@ function introHelp(back) {
     sec(
       'Fuel',
       `<p>Every ship carries <b>${FUEL_MONTHS} months of fuel</b>, and a fleet shares its ships\u2019 fuel. A fleet burns a month\u2019s worth for every month it ends away from your worlds, ` +
-        'and refuels completely at one of them, so a fleet can go about half its fuel out and still get back. ' +
+        'and refuels at one of them, using that world\u2019s light elements (or its starport pool\u2019s), so a fleet can go about half its fuel out and still get back. ' +
+        'If the light elements run out, fleets there only part-refuel. ' +
         'With no fuel left a fleet can\u2019t move, and in battle it can barely dodge. When you plot a course (right-click, or hold <kbd>Shift</kbd>), the label says whether the fleet can get there and back, and a dotted ring shows how far its fuel lasts; ' +
         'the Report warns you when a fleet is running low. ' +
         '<b>Logistics</b> research cuts fuel use and unlocks fuel parts: fuel tanks (sized to the hull, so big ships carry far more), drive regulators that cut a ship\u2019s fuel use, ' +

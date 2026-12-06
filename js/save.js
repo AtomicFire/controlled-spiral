@@ -43,6 +43,15 @@ function loadGame(name) {
   GAL = data.GAL;
   G = data.G;
   G.cfg = { rivals: G.P.length - 1, shape: 'spiral', win: 'half', ...G.cfg }; // older saves
+  // Saves from before world types: give every world a type and new minerals (worlds already
+  // settled get at least a homeworld's share, so nobody's economy collapses on loading).
+  G.pl.forEach(p => {
+    if (p.wt != null) return;
+    rollMinerals(p);
+    if (p.o >= 0) p.c = p.c.map((v, k) => Math.max(v, HOME_MINERALS[k]));
+    if (p.o >= 0 && p.fac + p.mn >= 6) p.port = true; // developed worlds get the starport they'd have built
+  });
+  G.pools = G.pools || [];
   G.empire = G.empire || DEFAULT_EMPIRE; // (older saves have no empire name)
   // Older saves have no ship styles: you get the default, each rival the next one along.
   G.P.forEach((P, o) => (P.style = P.style || SHIP_STYLES[o % SHIP_STYLES.length][0]));

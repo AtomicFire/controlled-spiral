@@ -63,7 +63,7 @@ function outliner() {
     statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
     statIcon('res', `${FLD[fk].split(' ')[0]} ${P.t[fk] + 1}<span class=mu> ${left != null ? left + 'mo' : '–'}</span>`,
       `researching ${techName(fk, P.t[fk] + 1)} (${FLD[fk]} ${P.t[fk] + 1}) in ${left != null ? left + ' months' : '–'}; goal ${techName(techOf(P.goal).k, techOf(P.goal).i)}`) +
-    statIcon('min', cf([0, 1, 2].map(k => own.reduce((a, p) => a + p.s[k], 0)), 1, Math.floor)) +
+    statIcon('min', cf(empireMinerals(0), 1, Math.floor)) +
     '</div>';
 
   // Worlds: status flags first (queue empty, fighting), else population.
@@ -179,7 +179,7 @@ function worldPanel(p) {
     `<div class=rp-head><span class=dot style="background:${colour}"></span><b>${p.n}</b>${worldTag(p)}${closeX}</div>` +
     '<div class=rp-sub>';
   if (own) {
-    s += `<span class=sis>${statIcon('pop', R0(p.pop) + 'k')}${statIcon('goods', `<span class=r0>${res(p)}</span>`)}${statIcon('min', cf(p.s, 1, Math.floor))}</span>`;
+    s += `<span class=sis>${statIcon('pop', R0(p.pop) + 'k')}${statIcon('goods', `<span class=r0>${res(p)}</span>`)}${statIcon('min', cf(stockOf(p), 1, Math.floor), p.pool != null ? 'shared starport pool' : '')}</span>`;
   } else {
     const who = owner > 0 ? `<span style="color:var(${COL[owner]})">${NAMEP[owner]}</span>` : k ? 'Unclaimed' : 'Not scanned yet';
     const pop = owner > 0 && k.pop != null ? ` · pop ${k.approx ? 'about ' : ''}${k.pop}k` : '';
@@ -194,6 +194,19 @@ function worldPanel(p) {
   s += tabsBar('planet', tabs);
   const body = { over: worldOverview, prod: worldProduction, fleets: planetFleets, plan: planEditor }[ctab('planet')](p);
   return s + `<div class=rp-body id=rbody>${body}</div>`;
+}
+
+// World p's type, e.g. "Iron (dense metal core: the best metals)".
+const worldTypeText = p => {
+  const W = WORLD_TYPES[p.wt];
+  return W ? `<b>${W.n}</b> <span class=mu>${W.d}</span>` : '<span class=mu>unknown</span>';
+};
+// Your world p's starport, and the pool it's in.
+function portText(p) {
+  if (!p.port) return `<span class=mu title="Build one (Production tab) to share minerals with your other starport worlds in this patch of territory">none · minerals stay here</span>`;
+  const L = p.pool != null && G.pools[p.pool];
+  if (!L) return '<span title="No other starport world in this patch of your territory yet">built <span class=mu>· not pooled yet</span></span>';
+  return `built <span class=mu>· pooled with ${L.ids.length - 1} other world${L.ids.length > 2 ? 's' : ''}</span>`;
 }
 
 function worldOverview(p) {
@@ -216,8 +229,10 @@ function worldOverview(p) {
       kv(iconLabel('mine', 'Mines'), idleText(p.mn, slots(p))) +
       kv('Building', next) +
       (p.spare >= 1 ? kv('To research', `${Math.floor(p.spare)} unused goods last month`) : '') +
-      sec(`Minerals <span class=mu>(stock · per month)</span>`) +
-      RES.slice(1).map((n, k) => kv(`<span class=r${k + 1}>${n}</span>`, `${Math.floor(p.s[k])} <span class=mu>${(gain[k] - rf.take[k]) >= 0 ? '+' : ''}${(gain[k] - rf.take[k]).toFixed(1)}</span>`)).join('') +
+      sec(`Minerals <span class=mu>(${p.pool != null ? 'pool' : 'stock'} · mined here per month)</span>`) +
+      kv('World type', worldTypeText(p)) +
+      RES.slice(1).map((n, k) => kv(`<span class=r${k + 1}>${n}</span>`, `${Math.floor(stockOf(p)[k])} <span class=mu>${(gain[k] - rf.take[k]) >= 0 ? '+' : ''}${(gain[k] - rf.take[k]).toFixed(1)} · ${R0(p.c[k])}% conc.</span>`)).join('') +
+      kv(iconLabel('port', 'Starport'), portText(p)) +
       sec('Defense') +
       kv(iconLabel('def', 'Defenses'), `${p.def || 0} <span class=mu>/ ${defCap(p)} · ${defTier(G.P[0]).n}</span>`) +
       kv('Attack / armor', `${R0((p.def || 0) * D.atk)} / ${R0((p.def || 0) * D.hp)}`) +
@@ -237,10 +252,11 @@ function worldOverview(p) {
   s += sec('World');
   if (kh == 2) {
     s += kv('Habitability', `<b style="color:var(${h ? '--ok' : '--bad'})">${h}%</b>`) +
+      (p.o != 0 ? kv('World type', worldTypeText(p)) : '') + // your own worlds show it under Minerals
       kv(`Minerals <span class=mu>(${MINERALS})</span>`, cf(p.c, 1, Math.round));
   } else if (kh == 1) {
     const [band, col] = habBand(h);
-    s += kv('Habitability', `looks <b style="color:var(${col})">${band}</b> <span class=mu>(not surveyed)</span>`);
+    s += kv('Habitability', `looks <b style="color:var(${col})">${band}</b> <span class=mu>(not surveyed)</span>`) + kv('World type', worldTypeText(p));
   } else s += kv('Habitability', '<span class=mu>unknown</span>');
   const near = G.pl.filter(x => x != p).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, 4);
   s += kv('Nearest', near.map(x => `${wlink(x)} <span class=mu>${R0(dist(x, p))}</span>`).join(' · '));
@@ -262,7 +278,10 @@ function worldProduction(p) {
     row('data-a=aq data-v=def', svgIcon('def') + ' Defense', `${(p.def || 0) + n('def')}/${defCap(p)}`, `${defTier(P).n}: ${DEF_COST.join('/')} (Shift-click: 5)`, (p.def || 0) + n('def') >= defCap(p)) +
     (best > (p.sc || 1) && !n('scan')
       ? row(`data-a=aq data-v=scan data-i=${best}`, svgIcon('scan') + ` ${SCN[best].n} scanner`, `${SCN[best].r} ly`, `Upgrade scanner: ${SCN[best].c.join('/')}`)
-      : row('', svgIcon('scan') + ' Scanner', n('scan') ? 'queued' : 'best built', 'Already has the best scanner your tech allows', true));
+      : row('', svgIcon('scan') + ' Scanner', n('scan') ? 'queued' : 'best built', 'Already has the best scanner your tech allows', true)) +
+    (!p.port && !n('port')
+      ? row('data-a=aq data-v=port', svgIcon('port') + ' Starport', PORT_COST.join('/'), 'Starport: shares this world\u2019s minerals with your other starport worlds in the same patch of territory')
+      : row('', svgIcon('port') + ' Starport', p.port ? 'built' : 'queued', p.port ? 'This world has a starport' : 'A starport is queued here', true));
   const ships = activeDesigns();
   const shipRow = ([i, d]) => {
     const cp = shipCP(P, d);
@@ -357,7 +376,8 @@ function fleetShips(f) {
       const u = ds(P, P.ds[d]);
       const dmg = dmgOf(f, d) / (u.hp * n);
       const pick = canSplit ? `<label class=mu>split <input type=number class=spl data-d=${d} min=0 max=${n} value=0 style="width:3.2em"></label>` : '';
-      return `<div class=row><span>${icon(P.ds[d], 3, P)} ${n}× ${P.ds[d].n}${dmg > 0.005 ? ` <span class=bd>${R0(dmg * 100)}% dmg</span>` : ''}</span>${pick}</div>`;
+      return `<div class=row><span><span class=dlink data-a=dlink data-v=${d} title="${esc(designTip(P, P.ds[d]))}
+(click to open the blueprint)">${icon(P.ds[d], 3, P)} ${n}× ${P.ds[d].n}</span>${dmg > 0.005 ? ` <span class=bd>${R0(dmg * 100)}% dmg</span>` : ''}</span>${pick}</div>`;
     })
     .join('');
   if (canSplit) {

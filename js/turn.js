@@ -114,6 +114,9 @@ function endTurn() {
     if (P.ai) withScanners(() => aiPlay(o));
   });
 
+  // Starport worlds pool their minerals (see rebuildPools).
+  rebuildPools();
+
   // Every player's worlds: grow, mine, produce, research.
   const idle = [];
   G.P.forEach((P, o) => {
@@ -133,11 +136,12 @@ function endTurn() {
         }
 
         // Mining, then goods: from population and factories, plus surplus minerals refined.
+        const st = stockOf(p); // its own stockpile, or its pool's
         const gain = mined(p);
-        for (let k = 0; k < 3; k++) p.s[k] += gain[k];
+        for (let k = 0; k < 3; k++) st[k] += gain[k];
         const r = res(p);
         const { take } = refine(p);
-        for (let k = 0; k < 3; k++) p.s[k] -= take[k];
+        for (let k = 0; k < 3; k++) st[k] -= take[k];
 
         // Split goods between research and production (plus any scrapping credit).
         const rs = Math.floor((r * P.pct) / 100);
@@ -148,38 +152,51 @@ function endTurn() {
         // Your worlds' production plans top up their queues (before and after building).
         if (o == 0) applyPlan(p);
 
-        // Pay into the queue in order; finish as many items as can be afforded.
+        // Pay into the queue in order; finish as many items as can be afforded. Each item takes
+        // its minerals first; one still short of minerals keeps what it has, takes no goods, and
+        // lets the items behind it go ahead. Running out of goods stops the queue. An item that's
+        // paid for but waiting (on colonists or command points) also lets the others go ahead.
         // Colony ships also need colonists: the world must keep MIN_POP_LEFT k after they board.
-        while (p.q.length) {
-          const it = p.q[0];
+        for (let qi = 0; qi < p.q.length; ) {
+          const it = p.q[qi];
           const colonists = it.t == 'ship' ? ds(P, P.ds[it.d]).col : 0;
-          let done = true;
-          for (let k = 0; k < 4; k++) {
-            const pay = Math.min(it.rem[k], k ? p.s[k - 1] : av);
+          let short = false;
+          for (let k = 1; k < 4; k++) {
+            const pay = Math.min(it.rem[k], st[k - 1]);
             it.rem[k] -= pay;
-            if (k) p.s[k - 1] -= pay;
-            else av -= pay;
-            if (it.rem[k] > 1e-9) done = false;
+            st[k - 1] -= pay;
+            if (it.rem[k] > 1e-9) short = true;
           }
-          if (!done) break;
+          if (short) {
+            qi++; // waiting on minerals
+            continue;
+          }
+          const pay = Math.min(it.rem[0], av);
+          it.rem[0] -= pay;
+          av -= pay;
+          if (it.rem[0] > 1e-9) break; // out of goods
           if (colonists && p.pop - colonists < MIN_POP_LEFT) {
             if (o == 0) evt('warn', `${it.l} at ${p.n} is paid for but waiting for ${colonists}k colonists (the world needs ${colonists + MIN_POP_LEFT}k).`, p.id, null, null, 'prod');
-            break;
+            qi++;
+            continue;
           }
           if (colonists && colonyShips(o) >= COLONY_LIMIT) {
             if (o == 0) colonyWaiting.push(`${it.l} at ${p.n}`);
-            break;
+            qi++;
+            continue;
           }
           const cp = it.t == 'ship' ? shipCP(P, P.ds[it.d]) : 0;
           if (cp && cpUsed(o) + cp > cpCap(o)) {
             if (o == 0) cpWaiting.push(`${it.l} at ${p.n}`);
-            break;
+            qi++;
+            continue;
           }
-          p.q.shift();
+          p.q.splice(qi, 1);
           if (it.t == 'fac') p.fac++;
           else if (it.t == 'mine') p.mn++;
           else if (it.t == 'def') p.def = (p.def || 0) + 1;
           else if (it.t == 'scan') p.sc = it.lv;
+          else if (it.t == 'port') p.port = true;
           else {
             // Colony ships and scouts always form their own fleet. Your new warships head for your rally
             // point, if you've set one (see G.rally), in a fleet of their own.
@@ -316,7 +333,7 @@ function endTurn() {
       const p = G.pl[f.at];
       const v = scrapValue(f);
       p.credit = (p.credit || 0) + v[0];
-      for (let k = 0; k < 3; k++) p.s[k] += v[k + 1];
+      for (let k = 0; k < 3; k++) stockOf(p)[k] += v[k + 1];
       if (f.o == 0) evt('scrap', `${fname(f)} (${desc(f)}) was dismantled at ${p.n}, recovering ${cf(v)}.`, p.id);
       f.sh = {};
     });
@@ -394,7 +411,17 @@ function fuelTurn() {
     const s = fs(f);
     if (!s.fuelCap) return;
     if (atHome(f)) {
-      f.fuel = 1;
+      // Refuel from the world's light elements (its own or its pool's), as far as they go.
+      const st = stockOf(G.pl[f.at]);
+      const want = s.fuelCap - s.fuel;
+      const got = Math.min(want, st[2] / FUEL_LIGHT);
+      st[2] -= got * FUEL_LIGHT;
+      f.fuel = Math.min(1, (s.fuel + got) / s.fuelCap);
+      if (f.o == 0 && want > 1e-6 && got < want - 1e-6 && !f.dryWarned) {
+        f.dryWarned = true;
+        evt('warn', `${fname(f)} could only part-refuel at ${G.pl[f.at].n}: not enough light elements there${G.pl[f.at].pool != null ? ' or in its starport pool' : ''}.`, f.at, f.id);
+      }
+      if (f.fuel >= 1) f.dryWarned = false;
       return;
     }
     const make = (f.at != null && !f.moved ? s.skim : 0) + (f.moved ? s.scoop : 0);

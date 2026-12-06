@@ -201,10 +201,11 @@ function planEditor(p) {
   const armed = activeDesigns().filter(([, d]) => ds(P, d).atk > 0);
   const nums = [0, 1, 2, 3, 4, 5, 6].map(n => [n, n]);
   s +=
-    `<p class=mu>Keeps up to 2 items queued. Mines and factories come first (a mine before each factory), then the scanner, defenses, guard ships, then more mines and factories, until every factory and mine slot is filled. Defenses can fill every slot too, which grows with the world. Items you add yourself still count.</p>` +
+    `<p class=mu>Keeps up to 2 items queued. Mines and factories come first (a mine before each factory), then a starport, the scanner, defenses, guard ships, then more mines and factories, until every factory and mine slot is filled. Defenses can fill every slot too, which grows with the world. Items you add yourself still count.</p>` +
     `<p><label><input type=checkbox id=plon ${pl.on ? 'checked' : ''}> Plan active</label> ` +
     `<label><input type=checkbox id=plmf ${pl.mf ? 'checked' : ''}> Mines and factories (equal numbers, mine first)</label></p>` +
-    `<p><label><input type=checkbox id=plsc ${pl.scan ? 'checked' : ''}> Best scanner available (now ${SCN[bestScanner(P)].n})</label> Defenses: ${sel('pldf', [...nums, [10, 10], [20, 20], [-1, `all slots (${defCap(p)} now)`]], pl.defs || 0)} ` +
+    `<p><label><input type=checkbox id=plpt ${pl.port !== false ? 'checked' : ''}> Starport (pools minerals)</label> ` +
+    `<label><input type=checkbox id=plsc ${pl.scan ? 'checked' : ''}> Best scanner available (now ${SCN[bestScanner(P)].n})</label> Defenses: ${sel('pldf', [...nums, [10, 10], [20, 20], [-1, `all slots (${defCap(p)} now)`]], pl.defs || 0)} ` +
     `Guards: ${sel('plg', nums, pl.guards)} x ${sel('pld', armed.map(([i, d]) => [i, esc(d.n)]), pl.guardDesign)}</p>`;
   return s;
 }
@@ -225,7 +226,8 @@ function fleetOrders(f, t) {
   const fuelNote = isFinite(t.months) ? ` · <span class="${outOfFuel(f) || f.lowWarned ? 'bd' : 'mu'}" title="Fuel left (it refuels completely at your worlds)">fuel: ${fuelText(f, t)}</span>` : '';
   s += `<p>${status}${fuelNote}</p>`;
   s += '<div class=chips>' + Object.entries(f.sh).filter(e => e[1] > 0)
-    .map(([d, n]) => `<span class=fchip title="${esc(designTip(P, P.ds[d]))}">${icon(P.ds[d], 2, P)} ${n}\u00d7 ${P.ds[d].n}</span>`).join('') + '</div>';
+    .map(([d, n]) => `<span class="fchip dlink" data-a=dlink data-v=${d} title="${esc(designTip(P, P.ds[d]))}
+(click to open the blueprint)">${icon(P.ds[d], 2, P)} ${n}\u00d7 ${P.ds[d].n}</span>`).join('') + '</div>';
 
   // Colony fleets: what you know about the destination.
   if (t.col && f.dest != null) s += `<p>Destination ${wlink(G.pl[f.dest])}: ${colonyInfo(G.pl[f.dest])}.</p>`;
@@ -503,16 +505,19 @@ function techState(P, k, i, fk) {
 }
 
 // Tooltip text for tech (k, i).
+// Tooltip for tech (k, i), as HTML lines (see data-tth): the bonus, what it unlocks and what it
+// needs each in their own colour, then its progress.
 function techTip(P, k, i, st, share) {
-  const L = [`${techName(k, i)}`, `${FLD[k]} level ${i}: ${FLD_BONUS[k]}`];
+  const L = [esc(techName(k, i)), `<span class=tt-bonus>${FLD[k]} level ${i}: ${esc(FLD_BONUS[k])}</span>`];
   const u = i <= TECH_ROW ? unlocksAt(k, i) : [];
-  if (u.length) L.push('Unlocks: ' + u.join(', '));
+  if (u.length) L.push(`<span class=tt-unlock>Unlocks: ${u.map(esc).join(', ')}</span>`);
   const pre = Object.entries(techPre(k, i));
-  if (pre.length) L.push('Also needs: ' + pre.map(([f, l]) => `${techName(f, l)} (${FLD[f]} ${l})`).join(', '));
-  if (st == 'done') L.push('Researched.');
-  else if (st == 'step' || st == 'open') L.push(`${Math.floor(P.rp[k])} of ${rc(P.t[k])} points; getting ${R0(share[k] * 100)}% of research.`);
-  else L.push(`Costs ${rc(i - 1)} points.`);
-  if (st != 'done') L.push(techId(k, i) == P.goal ? 'This is your research goal.' : 'Click to make this your research goal.');
+  if (pre.length) L.push(`<span class=tt-needs>Also needs: ${pre.map(([f, l]) => `${esc(techName(f, l))} (${FLD[f]} ${l})`).join(', ')}</span>`);
+  const mu = t => `<span class=mu>${t}</span>`;
+  if (st == 'done') L.push(mu('Researched.'));
+  else if (st == 'step' || st == 'open') L.push(mu(`${Math.floor(P.rp[k])} of ${rc(P.t[k])} points; getting ${R0(share[k] * 100)}% of research.`));
+  else L.push(mu(`Costs ${rc(i - 1)} points.`));
+  if (st != 'done') L.push(mu(techId(k, i) == P.goal ? 'This is your research goal.' : 'Click to make this your research goal.'));
   return L.join('\n');
 }
 
@@ -552,7 +557,7 @@ function pRes() {
       const cls = ['tnode', stt, id == P.goal ? 'goal' : '', path.has(id) ? 'path' : ''].join(' ');
       const prog = stt == 'step' || stt == 'open' ? `<i style="width:${Math.min(100, (100 * P.rp[k]) / rc(P.t[k]))}%"></i>` : '';
       const label = i <= TECH_ROW ? techName(k, ii) : P.t[k] >= TECH_ROW ? `Refinement ${ii - TECH_ROW}` : 'Refinements';
-      s += `<div class="${cls}" data-v=${id} ${stt != 'done' ? 'data-a=goal' : ''} title="${esc(techTip(P, k, ii, stt, st.share))}">${id == P.goal ? '<em>★</em>' : ''}<span>${label}</span>${prog}</div>`;
+      s += `<div class="${cls}" data-v=${id} ${stt != 'done' ? 'data-a=goal' : ''} data-tth="${esc(techTip(P, k, ii, stt, st.share))}">${id == P.goal ? '<em>★</em>' : ''}<span>${label}</span>${prog}</div>`;
     }
   }
   s += '</div>';
@@ -649,6 +654,7 @@ const STAT_ICONS = {
   arm: '<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/>',
 };
 STAT_ICONS.fscan = STAT_ICONS.scan;
+STAT_ICONS.port = '<circle cx="8" cy="8" r="2.6"/><path d="M8 1.5v3.5M8 11v3.5M1.5 8H5M11 8h3.5"/>';
 STAT_ICONS.cloak = '<path d="M2 8c2-3 4-4.5 6-4.5S12 5 14 8c-2 3-4 4.5-6 4.5S4 11 2 8z"/><path d="M3 13 13 3"/>';
 // What each icon is, and a line explaining it (both shown in its tooltip).
 const STAT_TIPS = {
@@ -668,6 +674,7 @@ const STAT_TIPS = {
   atk: ['Attack', 'Total weapon damage per round of combat'],
   arm: ['Armor', 'Total damage the fleet can take'],
   cloak: ['Stealth', 'How much closer enemies must be to spot it'],
+  port: ['Starport', 'Shares this world\u2019s minerals with every other starport world in the same patch of your territory'],
   fscan: ['Scanner range', 'Detect / identify distance in ly; passive scanning sees less far but is harder to spot'],
 };
 const statTip = (k, detail) => `${STAT_TIPS[k][0]}${detail ? ': ' + detail : ''}\n${STAT_TIPS[k][1]}`;
@@ -686,7 +693,7 @@ function empWorlds() {
     statIcon('worlds', isFinite(WIN) ? `${own.length}<span class=mu>/${WIN}</span>` : own.length, isFinite(WIN) ? `${own.length} held; ${WIN} wins the game` : `${own.length} held`) +
     statIcon('pop', R0(sum(p => p.pop)) + 'k', 'all worlds') +
     statIcon('goods', `<span class=r0>${sum(res)}</span>`, 'all worlds') +
-    statIcon('min', cf([0, 1, 2].map(k => sum(p => p.s[k])), 1, Math.floor)) +
+    statIcon('min', cf(empireMinerals(0), 1, Math.floor)) +
     statIcon('fleet', mf.length) +
     statIcon('ships', mf.reduce((a, f) => a + fs(f).n, 0)) +
     statIcon('cp', `${cpUsed(0)}<span class=mu>/${cpCap(0)}</span>`) +
@@ -1257,7 +1264,7 @@ document.addEventListener('click', e => {
     const limit = t => (t == 'def' ? defCap(p) : slots(p));
     const full = t => (t == 'fac' ? p.fac : t == 'mine' ? p.mn : p.def || 0) + n(t) >= limit(t);
     // Shift-click adds 5 (as many as fit).
-    const want = e.shiftKey && v != 'scan' ? 5 : 1;
+    const want = e.shiftKey && v != 'scan' && v != 'port' ? 5 : 1;
     let added = 0;
     while (added < want && !(['fac', 'mine', 'def'].includes(v) && full(v))) {
       q(p, v, +b.dataset.i);
@@ -1409,6 +1416,13 @@ document.addEventListener('click', e => {
     else f.ic = { mode: 'area', r, x: f.x, y: f.y, pid: f.at != null && !moving(f) ? f.at : null };
   } else if (a == 'goal') P.goal = v;
   else if (a == 'dsel') G.dsel = G.dsel == +v ? null : +v;
+  else if (a == 'dlink') {
+    // From a fleet's ship list: open the design's blueprint in the Designs drawer.
+    G.drawer = 'design';
+    G.sub.design = G.P[0].ds[+v].arch ? 'arch' : 'list';
+    G.dsel = +v;
+    setTimeout(() => document.querySelector(`#right .dnm[data-i="${+v}"]`)?.scrollIntoView({ block: 'center' }), 50);
+  }
   else if (a == 'arch') P.ds[+v].arch = true;
   else if (a == 'unarch') P.ds[+v].arch = false;
   else if (a == 'save' || a == 'dupdate') {
@@ -1566,6 +1580,7 @@ document.addEventListener('change', e => {
     if (t.id == 'plon') pl.on = t.checked;
     else if (t.id == 'plmf') pl.mf = t.checked;
     else if (t.id == 'plsc') pl.scan = t.checked;
+    else if (t.id == 'plpt') pl.port = t.checked;
     else if (t.id == 'plg') pl.guards = +t.value;
     else if (t.id == 'pldf') pl.defs = +t.value;
     else pl.guardDesign = +t.value;
@@ -1740,7 +1755,8 @@ addEventListener('keydown', e => {
     box().style.display = 'none';
   };
   const show = (text, x, y, el) => {
-    const lines = text.split('\n').map(esc);
+    // data-tth holds ready-made HTML (written by the game itself, never from a player's text).
+    const lines = el.dataset && el.dataset.tth != null ? text.split('\n') : text.split('\n').map(esc);
     const t = box();
     // Things shown with an icon repeat it in the tooltip.
     const ic = el.querySelector && el.querySelector(':scope > svg.sicon');
@@ -1753,14 +1769,14 @@ addEventListener('keydown', e => {
   document.addEventListener('mouseover', e => {
     if (!e.target.closest) return;
     // The nearest element with a title, unless an icon with its own SVG <title> is nearer.
-    let el = e.target.closest('[title], [data-tt]');
+    let el = e.target.closest('[title], [data-tt], [data-tth]');
     const svg = e.target.closest('svg');
     const st = svg && svg.querySelector(':scope > title');
     if (st && (!el || el.contains(svg))) el = svg;
     if (el == cur) return;
     hide();
     if (!el) return;
-    const text = el == svg ? st.textContent : el.getAttribute('title') || el.dataset.tt;
+    const text = el == svg ? st.textContent : el.getAttribute('title') || el.dataset.tt || el.dataset.tth;
     if (!text) return;
     cur = el;
     if (el.hasAttribute('title')) {
