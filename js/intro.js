@@ -456,7 +456,7 @@ function introHelp(back) {
       'Economy and production',
       '<p>Your worlds make <b>goods</b> from their population and factories, and their mines produce three minerals: ' +
         '<b>transition metals</b>, <b>noble metals</b> and <b>light elements</b>. ' +
-        'Each world builds from its own <b>production queue</b> of factories, mines, defenses, scanners and ships. ' +
+        'Each world builds from its own <b>production queue</b> of factories, mines, defenses, scanners, a starport and ships. ' +
         'Add items on the world’s Production tab; they’re paid for in order from that world’s goods and mineral stockpile. ' +
         'Factories and mines need people to run them, and a world can only man so many defenses for its size; any goods its queue can\u2019t use go to research.</p>' +
         '<p>Factories and mines cost only goods, but ships, defenses and scanners need minerals too: <b>transition metals</b> for hulls, armor and defenses, ' +
